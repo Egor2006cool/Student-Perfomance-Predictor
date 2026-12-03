@@ -1,0 +1,4007 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Windows.Forms;
+using StudentPerformancePredictor.Models;
+using StudentPerformancePredictor.Services;
+
+namespace StudentPerformancePredictor
+{
+    public class MainForm : Form
+    {
+        // Сервисы 
+        private MLService _mlService;
+        private RecommendationService _recService;
+        private ExportService _exportService;
+        private DatabaseService _dbService;
+        private AcademicModelExperimentService _academicExperimentService;
+        private AcademicModelExperimentResult _lastAcademicExperimentResult;
+        private ActualForecastEvaluationService _actualForecastEvaluationService;
+
+        // Состояние
+        private StudentInput _currentStudent;
+        private PredictionResult _currentResult;
+        private List<Recommendation> _currentRecs;
+        private bool _isDarkTheme = true;
+        private int _editingId = -1;
+        // ID записи, которой соответствует текущий результат на странице прогноза.
+        private int _currentRecordId = -1;
+        private int _activePageIndex = -1;
+        private Timer _chartAnimationTimer;
+        private float _chartAnimationProgress;
+
+        // Цветовая система: глубокий графитовый фон, контрастные карточки,
+        // холодный синий для навигации и бирюзовый для положительных значений.
+        private Color BgMain => _isDarkTheme ? Color.FromArgb(7, 12, 31) : Color.FromArgb(244, 247, 252);
+        private Color BgCard => _isDarkTheme ? Color.FromArgb(13, 25, 55) : Color.White;
+        private Color BgSidebar => _isDarkTheme ? Color.FromArgb(5, 10, 27) : Color.FromArgb(29, 53, 91);
+        private Color AccentBlue => Color.FromArgb(39, 93, 255);
+        private Color AccentPurple => Color.FromArgb(202, 48, 245);
+        private Color AccentCyan => Color.FromArgb(18, 194, 238);
+        private Color AccentGreen => Color.FromArgb(42, 197, 145);
+        private Color TextPrimary => _isDarkTheme ? Color.FromArgb(239, 244, 255) : Color.FromArgb(25, 38, 58);
+        private Color TextSecond => _isDarkTheme ? Color.FromArgb(139, 154, 184) : Color.FromArgb(91, 105, 126);
+        private Color BorderColor => _isDarkTheme ? Color.FromArgb(24, 42, 79) : Color.FromArgb(220, 227, 237);
+
+        // Навигация 
+        private Panel pnlSidebar, pnlContent;
+        private Button[] navButtons;
+
+        // Страницы 
+        private Panel pgInput, pgResult, pgCharts, pgDatabase, pgModels, pgActualEvaluation;
+
+        // Контролы: Ввод 
+        private TextBox txtStudentName;
+        private NumericUpDown nudTotalClasses, nudAbsences, nudCurrentAverageGrade;
+        private NumericUpDown nudPreviousGrade, nudAssignmentCompletion;
+        private NumericUpDown nudOnTimeCompletion, nudConferences;
+        private Label lblAttendanceRate;
+        private ComboBox cmbPredictionAlgorithm;
+        private Label lblAlgorithmDescription;
+        private NumericUpDown nudSocialActivity, nudSleepHours;
+        private NumericUpDown nudFamilySupport, nudMotivation;
+        private CheckBox chkUsePreviousGrade, chkUseConferences;
+        private CheckBox chkUseSocialActivity, chkUseSleepHours;
+        private CheckBox chkUseFamilySupport, chkUseMotivation;
+        private Button btnPredict;
+        private Label lblEditMode;
+
+        // Контролы: Результат 
+        private Panel pnlGPACard;
+        private Label lblGPAValue, lblGPAConclusion, lblGPAName;
+        private Label lblSelectedAlgorithm;
+        private Label lblR2Val, lblMAEVal, lblRMSEVal;
+        private RichTextBox rtbRecommendations;
+        private Button btnExportExcel, btnExportPdf;
+        private Button btnScenario;
+
+        // Контролы: аналитическая панель
+        private Panel pnlStudentChart, pnlImportanceChart;
+        private Panel pnlAttendanceGauge, pnlAcademicBars;
+        private Panel pnlActivitySummary, pnlModelSummary, pnlRecommendationSummary;
+        private Label[] dashboardMetricTitles;
+        private Label[] dashboardMetricValues;
+        private Label[] dashboardMetricHints;
+        private Panel[] dashboardMetricCards;
+        private Panel dashboardGaugeCard, dashboardBarsCard;
+        private Panel dashboardActivityCard, dashboardModelCard, dashboardRecommendationCard;
+        private Label dashboardPeriodLabel;
+        private Button btnCancelEdit;
+
+        // Контролы: База данных
+        private DataGridView dgvStudents;
+        private TextBox txtSearch;
+        private Label lblDbTotal, lblDbAvg, lblDbMax, lblDbMin;
+
+        // Контролы: математический эксперимент
+        private Button btnRunAcademicExperiment;
+        private Button btnRunRobustness;
+        private ComboBox cmbExperimentScenario;
+        private Label lblScenarioDescription;
+        private Label lblExperimentSummary;
+        private DataGridView dgvModelEvaluations;
+        private RichTextBox rtbExperimentNotice;
+
+        // Контролы: оценка точности по фактическим итоговым оценкам
+        private DataGridView dgvActualEvaluations;
+        private Label lblActualEvalCount, lblActualEvalMethods, lblActualEvalNotice;
+
+        // Статус 
+        private Label lblStatus;
+        private Button btnTheme;
+
+        public MainForm()
+        {
+            _recService = new RecommendationService();
+            _exportService = new ExportService();
+            _dbService = new DatabaseService();
+            _actualForecastEvaluationService = new ActualForecastEvaluationService();
+
+            _chartAnimationTimer = new Timer { Interval = 16 };
+            _chartAnimationTimer.Tick += ChartAnimationTimer_Tick;
+
+            BuildUI();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            SetStatus("⏳ Обучение модели...");
+            Application.DoEvents();
+            _mlService = new MLService();
+            LoadLatestDashboardRecord();
+            StartChartAnimation();
+            SetStatus("✅ Модель готова к работе");
+        }
+
+        private void LoadLatestDashboardRecord()
+        {
+            try
+            {
+                List<StudentRecord> records = _dbService.GetAllStudents();
+                if (records == null || records.Count == 0 || records[0].TotalClasses <= 0)
+                {
+                    RefreshDashboard();
+                    return;
+                }
+
+                StudentRecord record = records[0];
+                _currentRecordId = record.Id;
+                _currentStudent = new StudentInput
+                {
+                    StudentName = record.StudentName,
+                    TotalClasses = record.TotalClasses,
+                    Absences = record.Absences,
+                    CurrentAverageGrade = record.CurrentAverageGrade,
+                    HasPreviousFinalGrade = record.HasPreviousFinalGrade,
+                    PreviousGrade = record.PreviousGrade,
+                    AssignmentCompletion = record.AssignmentCompletion,
+                    OnTimeCompletion = record.OnTimeCompletion,
+                    Conferences = record.Conferences,
+                    SocialActivity = record.SocialActivity,
+                    SleepHours = record.SleepHours,
+                    FamilySupport = record.FamilySupport,
+                    Motivation = record.Motivation,
+                    SelectedAlgorithm = record.Algorithm,
+                    Settings = new FieldSettings
+                    {
+                        UsePreviousGrade = record.UsePreviousGrade,
+                        UseAssignmentCompletion = record.UseAssignmentCompletion,
+                        UseOnTimeCompletion = record.UseOnTimeCompletion,
+                        UseConferences = record.UseConferences,
+                        UseSocialActivity = record.UseSocialActivity,
+                        UseSleepHours = record.UseSleepHours,
+                        UseFamilySupport = record.UseFamilySupport,
+                        UseMotivation = record.UseMotivation
+                    }
+                };
+                _currentResult = new PredictionResult
+                {
+                    PredictedGPA = record.PredictedGPA,
+                    ModelR2 = record.ModelR2,
+                    ModelMAE = record.ModelMAE,
+                    ModelRMSE = record.ModelRMSE,
+                    Algorithm = record.Algorithm
+                };
+                _currentRecs = _recService.Analyze(_currentStudent, _currentResult.PredictedGPA);
+                RefreshDashboard();
+            }
+            catch
+            {
+                // Дашборд остаётся доступным даже при ошибке чтения последней записи.
+                RefreshDashboard();
+            }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            if (_chartAnimationTimer != null)
+            {
+                _chartAnimationTimer.Stop();
+                _chartAnimationTimer.Dispose();
+                _chartAnimationTimer = null;
+            }
+            base.OnFormClosed(e);
+        }
+
+        // Построение UI
+
+        private void BuildUI()
+        {
+            Text = "Student Performance Predictor — анализ успеваемости";
+            Size = new Size(1200, 860);
+            MinimumSize = new Size(1000, 700);
+            StartPosition = FormStartPosition.CenterScreen;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            BackColor = BgMain;
+            Font = new Font("Segoe UI", 10f);
+
+            BuildSidebar();
+            BuildContentArea();
+            ApplyTheme();
+
+            // Максимизация использует рабочую область Windows и не заходит под панель задач.
+            WindowState = FormWindowState.Maximized;
+        }
+
+        // Боковая панель 
+
+        private void BuildSidebar()
+        {
+            pnlSidebar = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(220, ClientSize.Height),
+                BackColor = BgSidebar,
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left
+            };
+            pnlSidebar.Paint += (sender, args) =>
+            {
+                using (var edgePen = new Pen(BorderColor, 1f))
+                    args.Graphics.DrawLine(edgePen, pnlSidebar.Width - 1, 0,
+                        pnlSidebar.Width - 1, pnlSidebar.Height);
+            };
+            Controls.Add(pnlSidebar);
+
+            var pnlLogo = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(220, 100),
+                BackColor = Color.Transparent
+            };
+            pnlLogo.Paint += (s, e) =>
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var br = new LinearGradientBrush(
+                    new Rectangle(20, 20, 44, 44), AccentPurple, AccentCyan, 45f))
+                    g.FillEllipse(br, 20, 20, 44, 44);
+                g.DrawString("SP", new Font("Segoe UI", 16f, FontStyle.Bold),
+                    Brushes.White, new RectangleF(20, 20, 44, 44),
+                    new StringFormat
+                    {
+                        Alignment = StringAlignment.Center,
+                        LineAlignment = StringAlignment.Center
+                    });
+                g.DrawString("Student Predictor",
+                    new Font("Segoe UI", 9f, FontStyle.Bold),
+                    new SolidBrush(Color.White),
+                    new RectangleF(72, 25, 138, 20));
+                g.DrawString("ML.NET  ·  v2.1",
+                    new Font("Segoe UI", 8.5f),
+                    new SolidBrush(Color.FromArgb(160, 180, 220)),
+                    new RectangleF(72, 46, 138, 16));
+            };
+            pnlSidebar.Controls.Add(pnlLogo);
+
+            var sep = new Panel
+            {
+                Location = new Point(15, 100),
+                Size = new Size(190, 1),
+                BackColor = Color.FromArgb(60, 60, 90)
+            };
+            pnlSidebar.Controls.Add(sep);
+
+            string[] pages = { "  1. Ввод данных", "  2. Результат",
+                                "  3. Аналитика", "  4. История прогнозов",
+                                "  5. Эксперименты", "  6. Проверка по факту" };
+            string[] icons = { "📋", "📊", "📈", "🗄️", "🧪", "🎯" };
+
+            navButtons = new Button[pages.Length];
+            for (int i = 0; i < pages.Length; i++)
+            {
+                int idx = i;
+                var btn = new Button
+                {
+                    Text = $"{icons[i]}  {pages[i]}",
+                    Location = new Point(0, 115 + i * 56),
+                    Size = new Size(220, 50),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 10f),
+                    ForeColor = Color.FromArgb(153, 169, 194),
+                    BackColor = Color.Transparent,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Cursor = Cursors.Hand,
+                    Padding = new Padding(18, 0, 0, 0),
+                    UseVisualStyleBackColor = false
+                };
+                btn.FlatAppearance.BorderSize = 0;
+                btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(32, AccentPurple);
+                btn.FlatAppearance.MouseDownBackColor = Color.FromArgb(55, AccentPurple);
+                btn.Paint += (sender, args) =>
+                {
+                    if (_activePageIndex == idx)
+                    {
+                        using (var marker = new SolidBrush(AccentPurple))
+                            args.Graphics.FillRectangle(marker, 0, 8, 3, btn.Height - 16);
+                    }
+                };
+                btn.Click += (s, e) => NavigateTo(idx);
+                navButtons[i] = btn;
+                pnlSidebar.Controls.Add(btn);
+            }
+
+            btnTheme = new Button
+            {
+                Text = "☀️  Светлая тема",
+                Location = new Point(0, ClientSize.Height - 110),
+                Size = new Size(220, 45),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f),
+                ForeColor = Color.FromArgb(153, 169, 194),
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Padding = new Padding(18, 0, 0, 0),
+                UseVisualStyleBackColor = false
+            };
+            btnTheme.FlatAppearance.BorderSize = 0;
+            btnTheme.FlatAppearance.MouseOverBackColor = Color.FromArgb(32, AccentPurple);
+            btnTheme.Click += BtnTheme_Click;
+            pnlSidebar.Controls.Add(btnTheme);
+
+            lblStatus = new Label
+            {
+                Text = "Инициализация...",
+                Location = new Point(10, ClientSize.Height - 55),
+                Size = new Size(200, 40),
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                BackColor = Color.Transparent
+            };
+            pnlSidebar.Controls.Add(lblStatus);
+        }
+
+        // Область контента
+
+        private void BuildContentArea()
+        {
+            pnlContent = new Panel
+            {
+                Location = new Point(220, 0),
+                Size = new Size(ClientSize.Width - 220, ClientSize.Height),
+                BackColor = BgMain,
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                            AnchorStyles.Left | AnchorStyles.Right
+            };
+            Controls.Add(pnlContent);
+
+            pgInput = BuildPageInput();
+            pgResult = BuildPageResult();
+            pgCharts = BuildPageCharts();
+            pgDatabase = BuildPageDatabase();
+            pgModels = BuildPageModels();
+            pgActualEvaluation = BuildPageActualEvaluation();
+
+            pnlContent.Controls.Add(pgInput);
+            pnlContent.Controls.Add(pgResult);
+            pnlContent.Controls.Add(pgCharts);
+            pnlContent.Controls.Add(pgDatabase);
+            pnlContent.Controls.Add(pgModels);
+            pnlContent.Controls.Add(pgActualEvaluation);
+
+            NavigateTo(0);
+        }
+
+        // Страница 1 — Ввод данных
+
+        private Panel BuildPageInput()
+        {
+            var pg = MakePage();
+            pg.AutoScroll = false;
+
+            // Основное содержимое прокручивается независимо от нижней панели действий.
+            var scrollContent = new Panel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                BackColor = BgMain
+            };
+            var actionFooter = new Panel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 82,
+                BackColor = BgMain,
+                Padding = new Padding(0)
+            };
+            actionFooter.Paint += (sender, args) =>
+            {
+                using (var pen = new Pen(BorderColor, 1f))
+                    args.Graphics.DrawLine(pen, 0, 0, actionFooter.Width, 0);
+            };
+
+            pg.Controls.Add(scrollContent);
+            pg.Controls.Add(actionFooter);
+            actionFooter.BringToFront();
+
+            scrollContent.Controls.Add(MakePageHeader("1. Данные для прогноза",
+                "Шаг 1 из 3. Основные показатели рассчитывают прогноз; дополнительные сведения используются только в рекомендациях."));
+
+            lblEditMode = new Label
+            {
+                Text = "",
+                Location = new Point(20, 84),
+                Size = new Size(600, 20),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Italic),
+                ForeColor = Color.FromArgb(250, 180, 50),
+                BackColor = Color.Transparent,
+                Visible = false
+            };
+            scrollContent.Controls.Add(lblEditMode);
+
+            // Имя студента
+            var cardName = MakeCard(new Point(20, 110), new Size(940, 60));
+            cardName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            cardName.Controls.Add(MakeFieldLabel("Имя или обезличенный ID", 20, 16));
+            txtStudentName = new TextBox
+            {
+                // Поле начинается правее подписи, чтобы элементы не накладывались.
+                Location = new Point(260, 15),
+                Size = new Size(360, 28),
+                Font = new Font("Segoe UI", 11f),
+                Text = "Студент",
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = BgCard,
+                ForeColor = TextPrimary
+            };
+            cardName.Controls.Add(txtStudentName);
+            scrollContent.Controls.Add(cardName);
+
+            // Основные академические показатели. Два столбца сокращают высоту формы,
+            // чтобы нижние дополнительные поля не попадали под панель действий Windows/приложения.
+            var cardAcad = MakeCard(new Point(20, 175), new Size(940, 235));
+            cardAcad.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            cardAcad.Controls.Add(MakeSectionLabel(
+                "Основные показатели — непосредственно участвуют в прогнозе", 20, 10));
+
+            nudTotalClasses = MakeNUD(1, 1000, 60, 0);
+            nudAbsences = MakeNUD(0, 60, 0, 0);
+            nudCurrentAverageGrade = MakeNUD(0, 10, 6, 1);
+            nudPreviousGrade = MakeNUD(0, 10, 5, 1);
+            nudAssignmentCompletion = MakeNUD(0, 100, 80, 0);
+            nudOnTimeCompletion = MakeNUD(0, 100, 80, 0);
+
+            chkUsePreviousGrade = MakeUseCheck(false);
+            nudPreviousGrade.Enabled = false;
+            chkUsePreviousGrade.CheckedChanged += (sender, args) =>
+            {
+                nudPreviousGrade.Enabled = chkUsePreviousGrade.Checked;
+            };
+
+            // Левый столбец.
+            AddCompactFieldRow(cardAcad, "Общее количество занятий",
+                "Количество занятий за рассматриваемый период",
+                nudTotalClasses, null, 20, 300, 42, 260);
+            AddCompactFieldRow(cardAcad, "Текущая средняя оценка",
+                "0–10 баллов (текущая успеваемость)",
+                nudCurrentAverageGrade, null, 20, 300, 108, 260);
+            AddCompactFieldRow(cardAcad, "Выполнение заданий",
+                "0–100% (доля выполненных заданий)",
+                nudAssignmentCompletion, null, 20, 300, 174, 260);
+
+            // Правый столбец.
+            AddCompactFieldRow(cardAcad, "Количество пропусков",
+                "От 0 до общего количества занятий",
+                nudAbsences, null, 480, 770, 42, 260);
+            AddCompactFieldRow(cardAcad, "Предыдущая итоговая оценка",
+                "Необязательно: включите поле, если оценка известна",
+                nudPreviousGrade, chkUsePreviousGrade, 480, 770, 108, 260);
+            AddCompactFieldRow(cardAcad, "Своевременность выполнения",
+                "0–100% (доля заданий, сданных в срок)",
+                nudOnTimeCompletion, null, 480, 770, 174, 260);
+
+            lblAttendanceRate = new Label
+            {
+                Text = "Посещаемость (автоматически): 100,0%",
+                Location = new Point(555, 10),
+                Size = new Size(360, 24),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = AccentGreen,
+                TextAlign = ContentAlignment.MiddleRight,
+                BackColor = Color.Transparent
+            };
+            cardAcad.Controls.Add(lblAttendanceRate);
+
+            nudTotalClasses.ValueChanged += (sender, args) =>
+            {
+                nudAbsences.Maximum = nudTotalClasses.Value;
+                UpdateAttendancePreview();
+            };
+            nudAbsences.ValueChanged += (sender, args) => UpdateAttendancePreview();
+            scrollContent.Controls.Add(cardAcad);
+
+            // Выбор алгоритма — компактная карточка сразу под академическими показателями.
+            var cardAlgorithm = MakeCard(new Point(20, 420), new Size(940, 110));
+            cardAlgorithm.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            cardAlgorithm.Controls.Add(MakeSectionLabel("Выберите способ расчёта прогноза", 20, 10));
+            cmbPredictionAlgorithm = new ComboBox
+            {
+                Location = new Point(250, 38),
+                Size = new Size(430, 30),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 10f),
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                IntegralHeight = false
+            };
+            cmbPredictionAlgorithm.Items.Add("Экспертная формула");
+            cmbPredictionAlgorithm.Items.Add("SDCA — линейная регрессия");
+            cmbPredictionAlgorithm.Items.Add("FastForest — ансамбль деревьев");
+            cmbPredictionAlgorithm.SelectedIndex = (int)PredictionAlgorithm.SDCA;
+            cmbPredictionAlgorithm.SelectedIndexChanged += (sender, args) => UpdateAlgorithmDescription();
+            cardAlgorithm.Controls.Add(cmbPredictionAlgorithm);
+
+            lblAlgorithmDescription = new Label
+            {
+                Location = new Point(20, 72),
+                Size = new Size(900, 30),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            cardAlgorithm.Controls.Add(lblAlgorithmDescription);
+            UpdateAlgorithmDescription();
+            scrollContent.Controls.Add(cardAlgorithm);
+
+            // Дополнительные сведения стоят рядом: личные поля больше не уходят
+            // ниже фиксированной кнопки расчёта.
+            var cardAct = MakeCard(new Point(20, 540), new Size(455, 145));
+            cardAct.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            cardAct.Controls.Add(MakeSectionLabel("Внеучебная активность — для рекомендаций", 18, 10));
+
+            nudConferences = MakeNUD(0, 5, 0, 0);
+            nudSocialActivity = MakeNUD(0, 20, 0, 0);
+            chkUseConferences = MakeUseCheck(true);
+            chkUseSocialActivity = MakeUseCheck(true);
+
+            AddFieldRow(cardAct, "Научные конференции",
+                "Количество участий (0–5)",
+                nudConferences, chkUseConferences, 40);
+            AddFieldRow(cardAct, "Общественная деятельность",
+                "Количество мероприятий (0–20)",
+                nudSocialActivity, chkUseSocialActivity, 88);
+            scrollContent.Controls.Add(cardAct);
+
+            var cardPers = MakeCard(new Point(490, 540), new Size(470, 145));
+            cardPers.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            cardPers.Controls.Add(MakeSectionLabel("Личные показатели — для рекомендаций", 18, 10));
+
+            nudSleepHours = MakeNUD(0, 12, 7, 1);
+            nudFamilySupport = MakeNUD(0, 10, 5, 0);
+            nudMotivation = MakeNUD(0, 10, 5, 0);
+            nudSleepHours.Width = 95;
+            nudFamilySupport.Width = 95;
+            nudMotivation.Width = 95;
+            chkUseSleepHours = MakeUseCheck(false);
+            chkUseFamilySupport = MakeUseCheck(false);
+            chkUseMotivation = MakeUseCheck(false);
+
+            // Три короткие колонки с одинаковой структурой: показатель, шкала, значение.
+            cardPers.Controls.Add(new Label
+            {
+                Text = "Часы сна в сутки",
+                Location = new Point(12, 42),
+                Size = new Size(135, 22),
+                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            cardPers.Controls.Add(new Label
+            {
+                Text = "0–12 часов",
+                Location = new Point(12, 65),
+                Size = new Size(135, 16),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            nudSleepHours.Location = new Point(20, 91);
+            cardPers.Controls.Add(nudSleepHours);
+            chkUseSleepHours.Location = new Point(119, 93);
+            cardPers.Controls.Add(chkUseSleepHours);
+
+            cardPers.Controls.Add(new Label
+            {
+                Text = "Поддержка семьи",
+                Location = new Point(162, 42),
+                Size = new Size(140, 22),
+                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            cardPers.Controls.Add(new Label
+            {
+                Text = "0–10 баллов",
+                Location = new Point(162, 65),
+                Size = new Size(140, 16),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            nudFamilySupport.Location = new Point(174, 91);
+            cardPers.Controls.Add(nudFamilySupport);
+            chkUseFamilySupport.Location = new Point(273, 93);
+            cardPers.Controls.Add(chkUseFamilySupport);
+
+            cardPers.Controls.Add(new Label
+            {
+                Text = "Уровень мотивации",
+                Location = new Point(312, 42),
+                Size = new Size(145, 22),
+                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            cardPers.Controls.Add(new Label
+            {
+                Text = "0–10 баллов",
+                Location = new Point(312, 65),
+                Size = new Size(145, 16),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            });
+            nudMotivation.Location = new Point(324, 91);
+            cardPers.Controls.Add(nudMotivation);
+            chkUseMotivation.Location = new Point(423, 93);
+            cardPers.Controls.Add(chkUseMotivation);
+
+            scrollContent.Controls.Add(cardPers);
+
+            // Фиксированная панель действий всегда остаётся видимой.
+            btnPredict = new Button
+            {
+                Text = "  Рассчитать прогноз и сохранить",
+                Location = new Point(20, 13),
+                Size = new Size(330, 54),
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
+            };
+            btnPredict.FlatAppearance.BorderSize = 0;
+            btnPredict.FlatAppearance.MouseOverBackColor = Color.FromArgb(65, AccentBlue);
+            btnPredict.FlatAppearance.MouseDownBackColor = Color.FromArgb(95, AccentBlue);
+            btnPredict.Paint += BtnPredict_Paint;
+            btnPredict.Click += BtnPredict_Click;
+            actionFooter.Controls.Add(btnPredict);
+
+            btnCancelEdit = new Button
+            {
+                Text = "Отменить редактирование",
+                Location = new Point(365, 18),
+                Size = new Size(250, 44),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                BackColor = BgCard,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                Visible = false,
+                Tag = "cancelBtn",
+                UseVisualStyleBackColor = false
+            };
+            btnCancelEdit.FlatAppearance.BorderColor = BorderColor;
+            btnCancelEdit.FlatAppearance.BorderSize = 1;
+            btnCancelEdit.Click += (sender, args) => CancelEdit();
+            actionFooter.Controls.Add(btnCancelEdit);
+
+            scrollContent.AutoScrollMinSize = new Size(0, 705);
+
+            UpdateAttendancePreview();
+            return pg;
+        }
+
+        private void UpdateAlgorithmDescription()
+        {
+            if (lblAlgorithmDescription == null || cmbPredictionAlgorithm == null)
+                return;
+
+            switch (cmbPredictionAlgorithm.SelectedIndex)
+            {
+                case (int)PredictionAlgorithm.ExpertFormula:
+                    lblAlgorithmDescription.Text =
+                        "Экспертная формула: прозрачный расчёт по заранее заданным весам академических показателей. " +
+                        "Её проще объяснить, но коэффициенты не обучаются на данных.";
+                    break;
+
+                case (int)PredictionAlgorithm.SDCA:
+                    lblAlgorithmDescription.Text =
+                        "SDCA: линейная регрессия ML.NET. Подбирает коэффициенты по синтетическим обучающим данным " +
+                        "и описывает преимущественно линейные зависимости.";
+                    break;
+
+                case (int)PredictionAlgorithm.FastForest:
+                    lblAlgorithmDescription.Text =
+                        "FastForest: ансамбль деревьев решений ML.NET. Может учитывать нелинейные зависимости и " +
+                        "взаимодействия признаков, но сложнее для непосредственной интерпретации.";
+                    break;
+
+                default:
+                    lblAlgorithmDescription.Text = "Выберите один из трёх способов расчёта.";
+                    break;
+            }
+
+            lblAlgorithmDescription.Invalidate();
+        }
+
+        private void UpdateAttendancePreview()
+        {
+            if (nudTotalClasses == null || nudAbsences == null || lblAttendanceRate == null)
+                return;
+
+            decimal total = nudTotalClasses.Value;
+            decimal absences = nudAbsences.Value;
+            decimal attendance = total > 0m ? (total - absences) / total * 100m : 0m;
+            lblAttendanceRate.Text = "Посещаемость (автоматически): " + attendance.ToString("F1") + "%";
+            lblAttendanceRate.ForeColor = attendance >= 85m ? AccentGreen :
+                attendance >= 70m ? Color.FromArgb(250, 200, 60) :
+                Color.FromArgb(240, 100, 100);
+        }
+
+        private static string GetAlgorithmDisplayName(PredictionAlgorithm algorithm)
+        {
+            switch (algorithm)
+            {
+                case PredictionAlgorithm.ExpertFormula:
+                    return "Экспертная формула";
+                case PredictionAlgorithm.SDCA:
+                    return "SDCA — линейная регрессия";
+                case PredictionAlgorithm.FastForest:
+                    return "FastForest — ансамбль деревьев";
+                default:
+                    return "Неизвестный алгоритм";
+            }
+        }
+
+        // Страница 2 — Прогноз и рекомендации
+
+        private Panel BuildPageResult()
+        {
+            var pg = MakePage();
+            pg.Controls.Add(MakePageHeader("2. Результат прогноза",
+                "Прогноз не гарантирует итоговую отметку. Ниже — результат выбранного алгоритма, его тестовые метрики и рекомендации."));
+
+            pnlGPACard = MakeCard(new Point(20, 90), new Size(940, 130));
+            pnlGPACard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            pnlGPACard.Paint += PnlGPACard_Paint;
+
+            lblGPAValue = new Label
+            {
+                Text = "—",
+                Font = new Font("Segoe UI", 52f, FontStyle.Bold),
+                ForeColor = AccentBlue,
+                AutoSize = false,
+                Size = new Size(200, 110),
+                Location = new Point(20, 10),
+                TextAlign = ContentAlignment.MiddleCenter,
+                BackColor = Color.Transparent
+            };
+            lblGPAName = new Label
+            {
+                Text = "Ожидание данных...",
+                Font = new Font("Segoe UI", 13f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                AutoSize = false,
+                Size = new Size(700, 30),
+                Location = new Point(235, 25),
+                BackColor = Color.Transparent
+            };
+            lblGPAConclusion = new Label
+            {
+                Text = "Введите данные и нажмите «Рассчитать прогноз»",
+                Font = new Font("Segoe UI", 10.5f),
+                ForeColor = TextSecond,
+                AutoSize = false,
+                Size = new Size(700, 60),
+                Location = new Point(235, 60),
+                BackColor = Color.Transparent
+            };
+            pnlGPACard.Controls.AddRange(
+                new Control[] { lblGPAValue, lblGPAName, lblGPAConclusion });
+            pg.Controls.Add(pnlGPACard);
+
+            // Метрики
+            string[] mTitles = { "R²", "MAE", "RMSE" };
+            string[] mHints = { "Ближе к 1 — лучше",
+                                  "Средняя ошибка в баллах; ↓ лучше",
+                                  "Сильнее штрафует крупные ошибки" };
+            var mLabels = new Label[3];
+            int mW = (940 - 20) / 3;
+
+            for (int i = 0; i < 3; i++)
+            {
+                var card = MakeCard(new Point(20 + i * (mW + 10), 238),
+                    new Size(mW, 90));
+                var lTitle = new Label
+                {
+                    Text = mTitles[i],
+                    Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                    ForeColor = AccentBlue,
+                    Location = new Point(16, 12),
+                    AutoSize = true,
+                    BackColor = Color.Transparent
+                };
+                var lVal = new Label
+                {
+                    Text = "—",
+                    Font = new Font("Segoe UI", 20f, FontStyle.Bold),
+                    ForeColor = TextPrimary,
+                    Location = new Point(16, 30),
+                    AutoSize = true,
+                    BackColor = Color.Transparent
+                };
+                var lHint = new Label
+                {
+                    Text = mHints[i],
+                    Font = new Font("Segoe UI", 9f),
+                    ForeColor = TextSecond,
+                    Location = new Point(16, 65),
+                    Size = new Size(mW - 30, 20),
+                    AutoSize = false,
+                    AutoEllipsis = true,
+                    BackColor = Color.Transparent
+                };
+                mLabels[i] = lVal;
+                card.Controls.AddRange(new Control[] { lTitle, lVal, lHint });
+                pg.Controls.Add(card);
+            }
+            lblR2Val = mLabels[0];
+            lblMAEVal = mLabels[1];
+            lblRMSEVal = mLabels[2];
+
+            var lblMetricSource = new Label
+            {
+                Text = "Метрики рассчитаны на тестовой части синтетических данных. Это характеристики модели в эксперименте, а не мера уверенности в прогнозе конкретного студента.",
+                Location = new Point(24, 332),
+                Size = new Size(910, 30),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 8.2f),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent
+            };
+            pg.Controls.Add(lblMetricSource);
+
+            btnExportExcel = MakeAccentButton("📥  Excel", 20, 370, 150, 42,
+                Color.FromArgb(33, 140, 75));
+            btnExportExcel.Enabled = false;
+            btnExportExcel.Click += BtnExportExcel_Click;
+
+            btnExportPdf = MakeAccentButton("📄  PDF", 180, 370, 150, 42,
+                Color.FromArgb(185, 40, 40));
+            btnExportPdf.Enabled = false;
+            btnExportPdf.Click += BtnExportPdf_Click;
+
+            pg.Controls.AddRange(new Control[] { btnExportExcel, btnExportPdf });
+
+            btnScenario = MakeAccentButton("🔮  Что если", 340, 370, 150, 42,
+                Color.FromArgb(111, 70, 200));
+            btnScenario.Enabled = false;
+            btnScenario.Click += BtnScenario_Click;
+            pg.Controls.Add(btnScenario);
+
+            lblSelectedAlgorithm = new Label
+            {
+                Text = "Метод прогнозирования: —",
+                Location = new Point(510, 374),
+                Size = new Size(430, 34),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = AccentBlue,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent
+            };
+            pg.Controls.Add(lblSelectedAlgorithm);
+
+            var cardRec = MakeCard(new Point(20, 428),
+                new Size(940, pg.Height - 448));
+            cardRec.Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                             AnchorStyles.Left | AnchorStyles.Right;
+            cardRec.Controls.Add(MakeSectionLabel("💬  Рекомендации", 16, 14));
+
+            rtbRecommendations = new RichTextBox
+            {
+                Location = new Point(10, 45),
+                Size = new Size(cardRec.Width - 20, cardRec.Height - 55),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                              AnchorStyles.Left | AnchorStyles.Right,
+                Font = new Font("Segoe UI", 10.5f),
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                Text = "После расчёта здесь появятся персональные рекомендации.",
+                ForeColor = TextSecond,
+                BackColor = BgCard,
+                ScrollBars = RichTextBoxScrollBars.Vertical
+            };
+            cardRec.Controls.Add(rtbRecommendations);
+            pg.Controls.Add(cardRec);
+
+            return pg;
+        }
+
+        // Страница 3 — Аналитическая панель в стиле референса
+        private Panel BuildPageCharts()
+        {
+            var pg = MakePage();
+            pg.AutoScroll = true;
+            pg.Controls.Add(MakePageHeader("3. Аналитика",
+                "Сводка по последнему выбранному студенту: прогноз, посещаемость и учебные показатели."));
+
+            dashboardPeriodLabel = new Label
+            {
+                Text = DateTime.Now.ToString("dd.MM.yyyy"),
+                Size = new Size(124, 32),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = AccentPurple,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            pg.Controls.Add(dashboardPeriodLabel);
+
+            string[] metricTitles =
+            {
+                "ПРОГНОЗ ОЦЕНКИ", "ПОСЕЩАЕМОСТЬ", "ТЕКУЩАЯ ОЦЕНКА", "ВЫПОЛНЕНИЕ ЗАДАНИЙ"
+            };
+            string[] metricInitial = { "—", "—", "—", "—" };
+            string[] metricInitialHints =
+            {
+                "Ожидает расчёта", "Нет данных", "Нет данных", "Нет данных"
+            };
+            Color[] metricAccents = { AccentPurple, AccentBlue, AccentCyan, AccentGreen };
+
+            dashboardMetricCards = new Panel[4];
+            dashboardMetricTitles = new Label[4];
+            dashboardMetricValues = new Label[4];
+            dashboardMetricHints = new Label[4];
+
+            for (int i = 0; i < 4; i++)
+            {
+                int accentIndex = i;
+                var card = MakeCard(Point.Empty, new Size(200, 90));
+                card.Paint += (sender, args) =>
+                {
+                    args.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var brush = new SolidBrush(metricAccents[accentIndex]))
+                        args.Graphics.FillEllipse(brush, card.Width - 25, 16, 7, 7);
+                };
+
+                var title = new Label
+                {
+                    Text = metricTitles[i],
+                    Location = new Point(16, 12),
+                    AutoSize = false,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                    ForeColor = TextSecond,
+                    BackColor = Color.Transparent
+                };
+                var value = new Label
+                {
+                    Text = metricInitial[i],
+                    Location = new Point(16, 31),
+                    AutoSize = false,
+                    Font = new Font("Segoe UI", 21f, FontStyle.Bold),
+                    ForeColor = TextPrimary,
+                    BackColor = Color.Transparent
+                };
+                var hint = new Label
+                {
+                    Text = metricInitialHints[i],
+                    Location = new Point(17, 64),
+                    AutoSize = false,
+                    Font = new Font("Segoe UI", 8.3f),
+                    ForeColor = TextSecond,
+                    BackColor = Color.Transparent,
+                    AutoEllipsis = true
+                };
+
+                dashboardMetricCards[i] = card;
+                dashboardMetricTitles[i] = title;
+                dashboardMetricValues[i] = value;
+                dashboardMetricHints[i] = hint;
+                card.Controls.AddRange(new Control[] { title, value, hint });
+                pg.Controls.Add(card);
+            }
+
+            dashboardGaugeCard = MakeCard(Point.Empty, new Size(320, 320));
+            dashboardGaugeCard.Controls.Add(MakeSectionLabel("Посещаемость и активность", 18, 14));
+            pnlAttendanceGauge = new BufferedPanel
+            {
+                Location = new Point(10, 44),
+                BackColor = Color.Transparent,
+                Tag = "dashboardChart"
+            };
+            pnlAttendanceGauge.Paint += PnlAttendanceGauge_Paint;
+            dashboardGaugeCard.Controls.Add(pnlAttendanceGauge);
+            pg.Controls.Add(dashboardGaugeCard);
+
+            dashboardBarsCard = MakeCard(Point.Empty, new Size(600, 320));
+            dashboardBarsCard.Controls.Add(MakeSectionLabel("Академические показатели", 18, 14));
+            var barNote = new Label
+            {
+                Text = "Цветной столбец — значение студента; синий — условный ориентир, не среднее по группе",
+                Location = new Point(18, 37),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            dashboardBarsCard.Controls.Add(barNote);
+            pnlAcademicBars = new BufferedPanel
+            {
+                Location = new Point(10, 62),
+                BackColor = Color.Transparent,
+                Tag = "dashboardChart"
+            };
+            pnlAcademicBars.Paint += PnlAcademicBars_Paint;
+            dashboardBarsCard.Controls.Add(pnlAcademicBars);
+            pg.Controls.Add(dashboardBarsCard);
+
+            // Старые ссылки сохраняются для совместимых вызовов обновления графиков.
+            pnlStudentChart = pnlAcademicBars;
+            pnlImportanceChart = pnlAttendanceGauge;
+
+            dashboardActivityCard = MakeCard(Point.Empty, new Size(280, 215));
+            dashboardActivityCard.Controls.Add(MakeSectionLabel("Дополнительная активность", 18, 14));
+            pnlActivitySummary = new BufferedPanel
+            {
+                Location = new Point(12, 46),
+                BackColor = Color.Transparent,
+                Tag = "dashboardChart"
+            };
+            pnlActivitySummary.Paint += PnlActivitySummary_Paint;
+            dashboardActivityCard.Controls.Add(pnlActivitySummary);
+            pg.Controls.Add(dashboardActivityCard);
+
+            dashboardModelCard = MakeCard(Point.Empty, new Size(280, 215));
+            dashboardModelCard.Controls.Add(MakeSectionLabel("Модель прогнозирования", 18, 14));
+            pnlModelSummary = new BufferedPanel
+            {
+                Location = new Point(12, 46),
+                BackColor = Color.Transparent,
+                Tag = "dashboardChart"
+            };
+            pnlModelSummary.Paint += PnlModelSummary_Paint;
+            dashboardModelCard.Controls.Add(pnlModelSummary);
+            pg.Controls.Add(dashboardModelCard);
+
+            dashboardRecommendationCard = MakeCard(Point.Empty, new Size(280, 215));
+            dashboardRecommendationCard.Controls.Add(MakeSectionLabel("Рекомендации", 18, 14));
+            pnlRecommendationSummary = new BufferedPanel
+            {
+                Location = new Point(12, 46),
+                BackColor = Color.Transparent,
+                Tag = "dashboardChart"
+            };
+            pnlRecommendationSummary.Paint += PnlRecommendationSummary_Paint;
+            dashboardRecommendationCard.Controls.Add(pnlRecommendationSummary);
+            pg.Controls.Add(dashboardRecommendationCard);
+
+            pg.Resize += (sender, args) => LayoutDashboard(pg);
+            LayoutDashboard(pg);
+            RefreshDashboard();
+            return pg;
+        }
+
+        private void LayoutDashboard(Panel page)
+        {
+            if (page == null || dashboardMetricCards == null ||
+                dashboardMetricCards.Length != 4 || dashboardGaugeCard == null)
+                return;
+
+            int margin = 24;
+            int gap = 14;
+            int contentWidth = Math.Max(600, page.ClientSize.Width - margin * 2);
+            int metricWidth = Math.Max(145, (contentWidth - gap * 3) / 4);
+
+            if (dashboardPeriodLabel != null)
+                dashboardPeriodLabel.Location = new Point(
+                    Math.Max(margin, page.ClientSize.Width - dashboardPeriodLabel.Width - margin), 22);
+
+            for (int i = 0; i < dashboardMetricCards.Length; i++)
+            {
+                Panel card = dashboardMetricCards[i];
+                int x = margin + i * (metricWidth + gap);
+                card.Bounds = new Rectangle(x, 90, metricWidth, 90);
+
+                dashboardMetricTitles[i].Bounds = new Rectangle(16, 12, metricWidth - 38, 18);
+                dashboardMetricValues[i].Bounds = new Rectangle(16, 32, metricWidth - 30, 32);
+                dashboardMetricHints[i].Bounds = new Rectangle(17, 65, metricWidth - 32, 17);
+            }
+
+            int middleY = 194;
+            int middleHeight = 320;
+            int gaugeWidth = Math.Min(410, Math.Max(280, (int)((contentWidth - gap) * 0.35f)));
+            int barsWidth = Math.Max(300, contentWidth - gaugeWidth - gap);
+
+            dashboardGaugeCard.Bounds = new Rectangle(margin, middleY, gaugeWidth, middleHeight);
+            dashboardBarsCard.Bounds = new Rectangle(margin + gaugeWidth + gap, middleY,
+                barsWidth, middleHeight);
+
+            pnlAttendanceGauge.Bounds = new Rectangle(10, 44,
+                dashboardGaugeCard.Width - 20, dashboardGaugeCard.Height - 54);
+            pnlAcademicBars.Bounds = new Rectangle(10, 62,
+                dashboardBarsCard.Width - 20, dashboardBarsCard.Height - 72);
+
+            int bottomY = middleY + middleHeight + 18;
+            int bottomHeight = 218;
+            int bottomWidth = (contentWidth - gap * 2) / 3;
+            dashboardActivityCard.Bounds = new Rectangle(margin, bottomY, bottomWidth, bottomHeight);
+            dashboardModelCard.Bounds = new Rectangle(margin + bottomWidth + gap, bottomY,
+                bottomWidth, bottomHeight);
+            dashboardRecommendationCard.Bounds = new Rectangle(margin + (bottomWidth + gap) * 2,
+                bottomY, contentWidth - (bottomWidth + gap) * 2, bottomHeight);
+
+            pnlActivitySummary.Bounds = new Rectangle(12, 46,
+                dashboardActivityCard.Width - 24, dashboardActivityCard.Height - 56);
+            pnlModelSummary.Bounds = new Rectangle(12, 46,
+                dashboardModelCard.Width - 24, dashboardModelCard.Height - 56);
+            pnlRecommendationSummary.Bounds = new Rectangle(12, 46,
+                dashboardRecommendationCard.Width - 24, dashboardRecommendationCard.Height - 56);
+
+            page.AutoScrollMinSize = new Size(0, bottomY + bottomHeight + 24);
+            InvalidateDashboardCharts();
+        }
+
+        private Panel BuildPageDatabase()
+        {
+            var pg = MakePage();
+            pg.Controls.Add(MakePageHeader("4. История прогнозов",
+                "Список сохранённых расчётов. Двойной щелчок по строке открывает запись для просмотра или редактирования."));
+
+            // Статистика
+            string[] sTitles = { "Всего", "Средний балл", "Макс. балл", "Мин. балл" };
+            int sW = (940 - 30) / 4;
+            var statLabels = new Label[4];
+            for (int i = 0; i < 4; i++)
+            {
+                var card = MakeCard(new Point(20 + i * (sW + 10), 90),
+                    new Size(sW, 90));
+                var lt = new Label
+                {
+                    Text = sTitles[i],
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                    ForeColor = AccentBlue,
+                    Location = new Point(16, 12),
+                    AutoSize = true,
+                    BackColor = Color.Transparent
+                };
+                var lv = new Label
+                {
+                    Text = "—",
+                    Font = new Font("Segoe UI", 22f, FontStyle.Bold),
+                    ForeColor = TextPrimary,
+                    Location = new Point(16, 32),
+                    AutoSize = true,
+                    BackColor = Color.Transparent
+                };
+                statLabels[i] = lv;
+                card.Controls.AddRange(new Control[] { lt, lv });
+                pg.Controls.Add(card);
+            }
+            lblDbTotal = statLabels[0];
+            lblDbAvg = statLabels[1];
+            lblDbMax = statLabels[2];
+            lblDbMin = statLabels[3];
+
+            // Панель управления
+            var cardCtrl = MakeCard(new Point(20, 198), new Size(940, 60));
+            cardCtrl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            txtSearch = new TextBox
+            {
+                Location = new Point(16, 16),
+                Size = new Size(220, 28),
+                Font = new Font("Segoe UI", 10f),
+                BorderStyle = BorderStyle.None,
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                Text = "🔍 Поиск по имени..."
+            };
+            txtSearch.GotFocus += (s, e) => {
+                if (txtSearch.Text.StartsWith("🔍")) txtSearch.Text = "";
+            };
+            txtSearch.LostFocus += (s, e) => {
+                if (txtSearch.Text == "") txtSearch.Text = "🔍 Поиск по имени...";
+            };
+            txtSearch.TextChanged += (s, e) => RefreshDatabase();
+
+            var btnEdit = MakeAccentButton("✏️  Изменить", 246, 12, 112, 36,
+                Color.FromArgb(80, 100, 180));
+            btnEdit.Click += BtnEditStudent_Click;
+
+            var btnActualGrade = MakeAccentButton("Внести итоговую оценку", 366, 12, 164, 36,
+                Color.FromArgb(42, 145, 145));
+            btnActualGrade.Click += BtnActualGrade_Click;
+
+            var btnDel = MakeAccentButton("Удалить запись", 538, 12, 118, 36,
+                Color.FromArgb(185, 40, 40));
+            btnDel.Click += BtnDeleteStudent_Click;
+
+            var btnLoad = MakeAccentButton("Импорт из Excel", 664, 12, 130, 36,
+                Color.FromArgb(41, 98, 163));
+            btnLoad.Click += BtnImportExcel_Click;
+
+            var btnTemplate = MakeAccentButton("Шаблон Excel", 802, 12, 112, 36,
+                Color.FromArgb(60, 100, 60));
+            btnTemplate.Click += BtnDownloadTemplate_Click;
+
+            cardCtrl.Controls.AddRange(
+                new Control[] { txtSearch, btnEdit, btnActualGrade, btnDel, btnLoad, btnTemplate });
+            pg.Controls.Add(cardCtrl);
+
+            // Таблица
+            var cardGrid = MakeCard(new Point(20, 272),
+                new Size(940, pg.Height - 292));
+            cardGrid.Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                              AnchorStyles.Left | AnchorStyles.Right;
+
+            dgvStudents = new DataGridView
+            {
+                Location = new Point(8, 8),
+                Size = new Size(cardGrid.Width - 16, cardGrid.Height - 16),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                                    AnchorStyles.Left | AnchorStyles.Right,
+                BackgroundColor = BgCard,
+                BorderStyle = BorderStyle.None,
+                EnableHeadersVisualStyles = false,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                MultiSelect = false,
+                ReadOnly = true,
+                RowHeadersVisible = false,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                Font = new Font("Segoe UI", 9.5f),
+                GridColor = BorderColor
+            };
+            dgvStudents.ColumnHeadersDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(28, 43, 66) : Color.FromArgb(40, 77, 132);
+            dgvStudents.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            dgvStudents.ColumnHeadersDefaultCellStyle.Font =
+                new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            dgvStudents.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
+            dgvStudents.ColumnHeadersDefaultCellStyle.SelectionBackColor = dgvStudents.ColumnHeadersDefaultCellStyle.BackColor;
+            dgvStudents.ColumnHeadersHeight = 42;
+            dgvStudents.RowTemplate.Height = 36;
+            dgvStudents.DefaultCellStyle.BackColor = BgCard;
+            dgvStudents.DefaultCellStyle.ForeColor = TextPrimary;
+            dgvStudents.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
+            dgvStudents.DefaultCellStyle.SelectionForeColor = Color.White;
+            dgvStudents.DefaultCellStyle.Padding = new Padding(6, 0, 0, 0);
+            dgvStudents.AlternatingRowsDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(33, 33, 52) : Color.FromArgb(248, 250, 255);
+            dgvStudents.AlternatingRowsDefaultCellStyle.SelectionBackColor =
+                Color.FromArgb(41, 98, 163);
+            dgvStudents.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
+
+            var cols = new (string Name, string Header, int Width)[]
+            {
+                ("Id",                   "#",           45),
+                ("StudentName",          "Имя",        150),
+                ("CreatedAt",            "Дата",       130),
+                ("PredictedGPA",         "Прогноз",             78),
+                ("ActualFinalGrade",     "Итоговая оценка",      100),
+                ("ForecastError",        "Отклонение факт−прогноз", 125),
+                ("Algorithm",            "Алгоритм",             145),
+                ("Absences",             "Пропуски",             70),
+                ("PreviousGrade",        "Предыдущая оценка",    100),
+                ("AssignmentCompletion", "Задания, %",           90),
+                ("OnTimeCompletion",     "В срок, %",            85),
+                ("Conferences",          "Конференции",          90),
+                ("SocialActivity",       "Общественная активность", 120),
+                ("SleepHours",           "Сон, ч",               65),
+                ("FamilySupport",        "Поддержка семьи",      105),
+                ("Motivation",           "Мотивация",            85),
+                ("Conclusion",           "Вывод",      200),
+            };
+            foreach (var (name, header, width) in cols)
+                dgvStudents.Columns.Add(new DataGridViewTextBoxColumn
+                {
+                    Name = name,
+                    HeaderText = header,
+                    Width = width,
+                    SortMode = DataGridViewColumnSortMode.Automatic
+                });
+
+            dgvStudents.CellFormatting += DgvStudents_CellFormatting;
+            dgvStudents.SortCompare += DgvStudents_SortCompare;
+            dgvStudents.CellDoubleClick += DgvStudents_CellDoubleClick;
+            cardGrid.Controls.Add(dgvStudents);
+            pg.Controls.Add(cardGrid);
+
+            return pg;
+        }
+
+        // Страница 6 — Реальная оценка качества прогнозов
+
+        private Panel BuildPageActualEvaluation()
+        {
+            var pg = MakePage();
+            pg.AutoScroll = true;
+            pg.Controls.Add(MakePageHeader(
+                "6. Проверка прогноза по факту",
+                "Внесите итоговую оценку после завершения периода. Для честного сравнения алгоритмов используйте общую выборку."));
+
+            // Сводная карточка: показываем объём реальных наблюдений,
+            // но не объявляем лучший алгоритм, поскольку алгоритмы могли
+            // оцениваться на разных наборах студентов.
+            var summaryCard = MakeCard(new Point(20, 92), new Size(940, 112));
+            summaryCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            summaryCard.Controls.Add(MakeSectionLabel("Наблюдения с известной итоговой оценкой", 18, 12));
+
+            lblActualEvalCount = new Label
+            {
+                Text = "0",
+                Location = new Point(20, 42),
+                Size = new Size(190, 42),
+                Font = new Font("Segoe UI", 25f, FontStyle.Bold),
+                ForeColor = AccentCyan,
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            summaryCard.Controls.Add(lblActualEvalCount);
+
+            lblActualEvalMethods = new Label
+            {
+                Text = "Пока нет оценённых прогнозов",
+                Location = new Point(220, 48),
+                Size = new Size(350, 30),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+            summaryCard.Controls.Add(lblActualEvalMethods);
+
+            var btnOpenPairedForecast = MakeAccentButton(
+                "Сравнить 3 алгоритма", 585, 42, 190, 38, AccentPurple);
+            btnOpenPairedForecast.Click += BtnOpenPairedForecast_Click;
+            summaryCard.Controls.Add(btnOpenPairedForecast);
+
+            var btnRefreshActual = MakeAccentButton(
+                "↻  Обновить", 790, 42, 130, 38, AccentBlue);
+            btnRefreshActual.Click += (sender, args) => RefreshActualEvaluation();
+            summaryCard.Controls.Add(btnRefreshActual);
+            pg.Controls.Add(summaryCard);
+
+            // Таблица метрик по каждому алгоритму.
+            var metricsCard = MakeCard(new Point(20, 220), new Size(940, 300));
+            metricsCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            metricsCard.Controls.Add(MakeSectionLabel("Метрики на фактических данных", 18, 14));
+
+            dgvActualEvaluations = new DataGridView
+            {
+                Location = new Point(16, 48),
+                Size = new Size(908, 232),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                MultiSelect = false,
+                RowHeadersVisible = false,
+                AutoGenerateColumns = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                BorderStyle = BorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                EnableHeadersVisualStyles = false,
+                BackgroundColor = BgCard,
+                GridColor = BorderColor,
+                Font = new Font("Segoe UI", 9.5f),
+                ForeColor = TextPrimary
+            };
+            dgvActualEvaluations.ColumnHeadersDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(28, 43, 66) : Color.FromArgb(40, 77, 132);
+            dgvActualEvaluations.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            dgvActualEvaluations.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            dgvActualEvaluations.ColumnHeadersHeight = 38;
+            dgvActualEvaluations.RowTemplate.Height = 42;
+            dgvActualEvaluations.DefaultCellStyle.BackColor = BgCard;
+            dgvActualEvaluations.DefaultCellStyle.ForeColor = TextPrimary;
+            dgvActualEvaluations.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
+            dgvActualEvaluations.DefaultCellStyle.SelectionForeColor = Color.White;
+            dgvActualEvaluations.AlternatingRowsDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(33, 33, 52) : Color.FromArgb(248, 250, 255);
+
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "Algorithm",
+                HeaderText = "Алгоритм",
+                FillWeight = 190,
+                MinimumWidth = 175
+            });
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "SampleCount",
+                HeaderText = "Наблюдений",
+                FillWeight = 75,
+                MinimumWidth = 65
+            });
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "MAE",
+                HeaderText = "MAE ↓ (баллы)",
+                FillWeight = 105,
+                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "RMSE",
+                HeaderText = "RMSE ↓ (баллы)",
+                FillWeight = 110,
+                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "R2",
+                HeaderText = "R²",
+                FillWeight = 85,
+                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+            dgvActualEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "MeanActual",
+                HeaderText = "Средняя факт. оценка",
+                FillWeight = 120,
+                DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+
+            dgvActualEvaluations.CellFormatting += DgvActualEvaluations_CellFormatting;
+            metricsCard.Controls.Add(dgvActualEvaluations);
+            pg.Controls.Add(metricsCard);
+
+            var noticeCard = MakeCard(new Point(20, 536), new Size(940, 220));
+            noticeCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            noticeCard.Controls.Add(MakeSectionLabel("Как интерпретировать результаты", 18, 14));
+
+            lblActualEvalNotice = new Label
+            {
+                Location = new Point(18, 48),
+                Size = new Size(900, 154),
+                Font = new Font("Segoe UI", 9.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent,
+                AutoSize = false,
+                TextAlign = ContentAlignment.TopLeft,
+                Text =
+                    "MAE — средняя абсолютная ошибка в баллах. RMSE тоже измеряется в баллах, но сильнее увеличивается " +
+                    "при крупных промахах. Для обеих метрик меньшее значение лучше. R² показывает, насколько прогнозы " +
+                    "согласуются с разбросом фактических оценок: ближе к 1 — лучше; значение может быть отрицательным." +
+                    Environment.NewLine + Environment.NewLine +
+                    "Здесь учитываются только прогнозы из обычной истории, для которых внесена итоговая оценка. У разных " +
+                    "алгоритмов могут быть разные наборы записей, поэтому их показатели не всегда напрямую сопоставимы. " +
+                    "Для честного сравнения на одних и тех же студентах нажмите «Сравнить 3 алгоритма»."
+            };
+            noticeCard.Controls.Add(lblActualEvalNotice);
+            pg.Controls.Add(noticeCard);
+
+            return pg;
+        }
+
+        private void RefreshActualEvaluation()
+        {
+            if (dgvActualEvaluations == null || _dbService == null ||
+                _actualForecastEvaluationService == null)
+                return;
+
+            try
+            {
+                List<StudentRecord> records = _dbService.GetEvaluatedStudents();
+                List<ActualForecastEvaluation> evaluations =
+                    _actualForecastEvaluationService.Evaluate(records);
+
+                dgvActualEvaluations.Rows.Clear();
+                int methodsWithData = 0;
+                foreach (ActualForecastEvaluation evaluation in evaluations)
+                {
+                    if (evaluation.SampleCount > 0) methodsWithData++;
+
+                    dgvActualEvaluations.Rows.Add(
+                        evaluation.AlgorithmName,
+                        evaluation.SampleCount.ToString(),
+                        evaluation.MAE.HasValue ? evaluation.MAE.Value.ToString("F4") : "—",
+                        evaluation.RMSE.HasValue ? evaluation.RMSE.Value.ToString("F4") : "—",
+                        evaluation.R2.HasValue ? evaluation.R2.Value.ToString("F4") : "—",
+                        evaluation.MeanActualGrade.HasValue
+                            ? evaluation.MeanActualGrade.Value.ToString("F2")
+                            : "—");
+                }
+
+                int totalObservations = 0;
+                foreach (ActualForecastEvaluation evaluation in evaluations)
+                    totalObservations += evaluation.SampleCount;
+
+                lblActualEvalCount.Text = totalObservations.ToString();
+                lblActualEvalMethods.Text = methodsWithData == 0
+                    ? "Пока нет прогнозов с фактическими оценками"
+                    : "Данные имеются по алгоритмам: " + methodsWithData + " из " + evaluations.Count;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Не удалось рассчитать метрики по фактическим данным:" +
+                    Environment.NewLine + Environment.NewLine + ex.Message,
+                    "Ошибка оценки",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+        }
+
+        private void DgvActualEvaluations_CellFormatting(
+            object sender, DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.Value == null) return;
+
+            string columnName = dgvActualEvaluations.Columns[e.ColumnIndex].Name;
+            if (columnName == "MAE" || columnName == "RMSE")
+            {
+                if (e.Value.ToString() != "—")
+                {
+                    e.CellStyle.ForeColor = AccentCyan;
+                    e.CellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+                }
+            }
+            else if (columnName == "R2" && e.Value.ToString() != "—")
+            {
+                if (double.TryParse(e.Value.ToString(), out double r2))
+                {
+                    e.CellStyle.ForeColor = r2 >= 0.5 ? AccentGreen :
+                        r2 >= 0.0 ? Color.FromArgb(240, 180, 40) :
+                                    Color.FromArgb(240, 100, 100);
+                    e.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+            }
+        }
+
+        // Страница 5 — Математические модели
+
+        private Panel BuildPageModels()
+        {
+            var pg = MakePage();
+            pg.AutoScroll = true;
+            pg.Controls.Add(MakePageHeader(
+                "5. Эксперименты с моделями",
+                "Сравнение алгоритмов в контролируемых сценариях на искусственных данных, а не на реальных студентах."));
+
+            var cardRun = MakeCard(new Point(20, 90), new Size(940, 148));
+
+            btnRunAcademicExperiment = MakeAccentButton(
+                "▶  Запустить эксперимент", 18, 50, 250, 46, AccentBlue);
+            btnRunAcademicExperiment.Click += BtnRunAcademicExperiment_Click;
+            cardRun.Controls.Add(btnRunAcademicExperiment);
+
+            btnRunRobustness = MakeAccentButton(
+                "Проверить устойчивость", 700, 42, 220, 38, Color.FromArgb(54, 140, 105));
+            btnRunRobustness.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnRunRobustness.Click += BtnRunRobustness_Click;
+            cardRun.Controls.Add(btnRunRobustness);
+
+            var lblScenario = MakeFieldLabel("Сценарий формирования итоговой оценки", 290, 14);
+            cardRun.Controls.Add(lblScenario);
+
+            cmbExperimentScenario = new ComboBox
+            {
+                Location = new Point(290, 42),
+                Size = new Size(390, 32),
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 9.5f),
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                IntegralHeight = false
+            };
+            cmbExperimentScenario.Items.Add("Контрольный — экспертная формула");
+            cmbExperimentScenario.Items.Add("Независимая линейная зависимость");
+            cmbExperimentScenario.Items.Add("Нелинейная зависимость");
+            cmbExperimentScenario.SelectedIndex = 0;
+            cmbExperimentScenario.SelectedIndexChanged += CmbExperimentScenario_SelectedIndexChanged;
+            cardRun.Controls.Add(cmbExperimentScenario);
+
+            lblScenarioDescription = new Label
+            {
+                Text = SyntheticAcademicDataGenerator.GetScenarioDescription(SyntheticAcademicScenario.WeightedControl),
+                Location = new Point(290, 82),
+                Size = new Size(625, 52),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            cardRun.Controls.Add(lblScenarioDescription);
+            CmbExperimentScenario_SelectedIndexChanged(null, EventArgs.Empty);
+            pg.Controls.Add(cardRun);
+
+            var cardTable = MakeCard(new Point(20, 254), new Size(940, 304));
+            cardTable.Controls.Add(MakeSectionLabel("Результаты сравнения", 18, 14));
+
+            lblExperimentSummary = new Label
+            {
+                Text = "Выберите сценарий и запустите расчёт. Все три метода проверяются на общей тестовой части одной синтетической выборки.",
+                Location = new Point(16, 42),
+                Size = new Size(908, 34),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            cardTable.Controls.Add(lblExperimentSummary);
+
+            dgvModelEvaluations = new DataGridView
+            {
+                Location = new Point(16, 82),
+                Size = new Size(908, 204),
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                MultiSelect = false,
+                RowHeadersVisible = false,
+                AutoGenerateColumns = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                BorderStyle = BorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                EnableHeadersVisualStyles = false,
+                BackgroundColor = BgCard,
+                GridColor = BorderColor,
+                Font = new Font("Segoe UI", 9f),
+                ForeColor = TextPrimary
+            };
+            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.BackColor = BgSidebar;
+            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            dgvModelEvaluations.ColumnHeadersHeight = 38;
+            dgvModelEvaluations.RowTemplate.Height = 36;
+            dgvModelEvaluations.DefaultCellStyle.BackColor = BgCard;
+            dgvModelEvaluations.DefaultCellStyle.ForeColor = TextPrimary;
+            dgvModelEvaluations.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
+            dgvModelEvaluations.DefaultCellStyle.SelectionForeColor = Color.White;
+            dgvModelEvaluations.AlternatingRowsDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(33, 33, 52) : Color.FromArgb(248, 250, 255);
+
+            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "ModelName",
+                HeaderText = "Модель",
+                FillWeight = 175,
+                MinimumWidth = 175
+            });
+            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "ModelType",
+                HeaderText = "Метод",
+                FillWeight = 190,
+                MinimumWidth = 170
+            });
+            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "MAE",
+                HeaderText = "MAE",
+                FillWeight = 65,
+                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "RMSE",
+                HeaderText = "RMSE",
+                FillWeight = 65,
+                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "R2",
+                HeaderText = "R²",
+                FillWeight = 65,
+                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
+            });
+
+            cardTable.Controls.Add(dgvModelEvaluations);
+            pg.Controls.Add(cardTable);
+
+            var cardNotice = MakeCard(new Point(20, 574), new Size(940, 205));
+            cardNotice.Controls.Add(MakeSectionLabel("Методические замечания", 18, 14));
+            rtbExperimentNotice = new RichTextBox
+            {
+                Location = new Point(16, 46),
+                Size = new Size(908, 142),
+                ReadOnly = true,
+                BorderStyle = BorderStyle.None,
+                BackColor = BgCard,
+                ForeColor = TextSecond,
+                Font = new Font("Segoe UI", 9f),
+                DetectUrls = false,
+                WordWrap = true,
+                ScrollBars = RichTextBoxScrollBars.Vertical,
+                Text = "Эксперименты используют синтетические данные, созданные программой по заданным правилам. Они позволяют сравнить алгоритмы и проверить устойчивость в рамках этих сценариев, но не доказывают точность на реальных студентах. MAE и RMSE измеряются в баллах; меньше — лучше. R² ближе к 1 — лучше, отрицательное значение возможно."
+            };
+            cardNotice.Controls.Add(rtbExperimentNotice);
+            pg.Controls.Add(cardNotice);
+
+            return pg;
+        }
+
+        private void BtnRunRobustness_Click(object sender, EventArgs e)
+        {
+            using (var form = new AcademicRobustnessForm())
+                form.ShowDialog(this);
+        }
+
+        private void BtnScenario_Click(object sender, EventArgs e)
+        {
+            if (_currentStudent == null || _mlService == null) return;
+            using (var form = new ScenarioForm(_mlService, _currentStudent, _isDarkTheme))
+                form.ShowDialog(this);
+        }
+
+        private SyntheticAcademicScenario GetSelectedExperimentScenario()
+        {
+            if (cmbExperimentScenario == null)
+                return SyntheticAcademicScenario.WeightedControl;
+
+            switch (cmbExperimentScenario.SelectedIndex)
+            {
+                case 1:
+                    return SyntheticAcademicScenario.IndependentLinear;
+                case 2:
+                    return SyntheticAcademicScenario.Nonlinear;
+                default:
+                    return SyntheticAcademicScenario.WeightedControl;
+            }
+        }
+
+        private void CmbExperimentScenario_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (lblScenarioDescription == null)
+                return;
+
+            SyntheticAcademicScenario scenario = GetSelectedExperimentScenario();
+            lblScenarioDescription.Text = SyntheticAcademicDataGenerator.GetScenarioDescription(scenario) +
+                Environment.NewLine +
+                "Целевая зависимость: " + SyntheticAcademicDataGenerator.GetTargetFormulaDescription(scenario);
+        }
+
+        private void BtnRunAcademicExperiment_Click(object sender, EventArgs e)
+        {
+            if (btnRunAcademicExperiment == null)
+                return;
+
+            btnRunAcademicExperiment.Enabled = false;
+            UseWaitCursor = true;
+            SetStatus("⏳ Выполняется математический эксперимент...");
+            lblExperimentSummary.Text = "Генерация данных, обучение моделей и расчёт метрик. Пожалуйста, дождитесь завершения.";
+            Application.DoEvents();
+
+            try
+            {
+                if (_academicExperimentService == null)
+                    _academicExperimentService = new AcademicModelExperimentService();
+
+                _lastAcademicExperimentResult = _academicExperimentService.Run(GetSelectedExperimentScenario());
+
+                dgvModelEvaluations.Rows.Clear();
+                foreach (AcademicModelEvaluation evaluation in _lastAcademicExperimentResult.Evaluations)
+                {
+                    dgvModelEvaluations.Rows.Add(
+                        evaluation.ModelName,
+                        evaluation.ModelType,
+                        evaluation.MAE,
+                        evaluation.RMSE,
+                        evaluation.R2);
+                }
+
+                lblExperimentSummary.Text =
+                    "Сценарий: " + _lastAcademicExperimentResult.ScenarioName +
+                    " | Наблюдений: " + _lastAcademicExperimentResult.TotalRecordCount +
+                    " | Обучение: " + _lastAcademicExperimentResult.TrainingRecordCount +
+                    " | Тест: " + _lastAcademicExperimentResult.TestRecordCount +
+                    " | Seed: " + _lastAcademicExperimentResult.Seed +
+                    " | Все методы оценены на общей тестовой выборке.";
+
+                var notes = new List<string>();
+                notes.Add("СЦЕНАРИЙ: " + _lastAcademicExperimentResult.ScenarioName);
+                notes.Add(_lastAcademicExperimentResult.ScenarioDescription);
+                notes.Add("ЦЕЛЕВАЯ ЗАВИСИМОСТЬ: " + _lastAcademicExperimentResult.TargetFormulaDescription);
+                notes.Add("ИСТОЧНИК ДАННЫХ: " + _lastAcademicExperimentResult.DataSourceDescription);
+                foreach (AcademicModelEvaluation evaluation in _lastAcademicExperimentResult.Evaluations)
+                {
+                    notes.Add(evaluation.ModelName + ": " + evaluation.Notes);
+                }
+                notes.Add("ВАЖНОЕ ОГРАНИЧЕНИЕ: " + _lastAcademicExperimentResult.MethodologyNotice);
+                rtbExperimentNotice.Text = string.Join(Environment.NewLine + Environment.NewLine, notes);
+
+                SetStatus("✅ Эксперимент завершён. Получены метрики трёх моделей.");
+            }
+            catch (Exception ex)
+            {
+                SetStatus("❌ Не удалось выполнить эксперимент.");
+                MessageBox.Show(
+                    "Во время математического эксперимента произошла ошибка:" +
+                    Environment.NewLine + Environment.NewLine + ex.Message,
+                    "Ошибка эксперимента",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            finally
+            {
+                UseWaitCursor = false;
+                btnRunAcademicExperiment.Enabled = true;
+            }
+        }
+
+        // Навигация и тема
+
+        private void NavigateTo(int index)
+        {
+            Panel[] pages = { pgInput, pgResult, pgCharts, pgDatabase, pgModels, pgActualEvaluation };
+            if (index < 0 || index >= pages.Length) return;
+
+            for (int i = 0; i < pages.Length; i++)
+                pages[i].Visible = (i == index);
+
+            for (int i = 0; i < navButtons.Length; i++)
+            {
+                navButtons[i].BackColor = i == index
+                    ? Color.FromArgb(34, AccentPurple) : Color.Transparent;
+                navButtons[i].ForeColor = i == index
+                    ? TextPrimary : Color.FromArgb(153, 169, 194);
+                navButtons[i].Font = new Font("Segoe UI", 9.5f,
+                    i == index ? FontStyle.Bold : FontStyle.Regular);
+                navButtons[i].Invalidate();
+            }
+
+            if (index == 2 && _activePageIndex != 2)
+                StartChartAnimation();
+            else if (index != 2 && _chartAnimationTimer != null)
+                _chartAnimationTimer.Stop();
+
+            _activePageIndex = index;
+            if (index == 3) RefreshDatabase();
+            if (index == 5) RefreshActualEvaluation();
+        }
+
+        private void StartChartAnimation()
+        {
+            if (_chartAnimationTimer == null) return;
+            _chartAnimationTimer.Stop();
+            _chartAnimationProgress = 0f;
+            InvalidateDashboardCharts();
+            _chartAnimationTimer.Start();
+        }
+
+        private void ChartAnimationTimer_Tick(object sender, EventArgs e)
+        {
+            _chartAnimationProgress = Math.Min(1f, _chartAnimationProgress + 0.035f);
+            InvalidateDashboardCharts();
+
+            if (_chartAnimationProgress >= 1f)
+                _chartAnimationTimer.Stop();
+        }
+
+        private float GetChartAnimationEase()
+        {
+            float p = Math.Max(0f, Math.Min(1f, _chartAnimationProgress));
+            return 1f - (float)Math.Pow(1f - p, 3.0);
+        }
+
+        private void InvalidateDashboardCharts()
+        {
+            pnlAttendanceGauge?.Invalidate();
+            pnlAcademicBars?.Invalidate();
+            pnlActivitySummary?.Invalidate();
+            pnlModelSummary?.Invalidate();
+            pnlRecommendationSummary?.Invalidate();
+        }
+
+        private void BtnTheme_Click(object sender, EventArgs e)
+        {
+            _isDarkTheme = !_isDarkTheme;
+            btnTheme.Text = _isDarkTheme ? "☀️  Светлая тема" : "🌙  Тёмная тема";
+            ApplyTheme();
+        }
+
+        private void ApplyTheme()
+        {
+            BackColor = BgMain;
+            pnlSidebar.BackColor = BgSidebar;
+            pnlContent.BackColor = BgMain;
+
+            foreach (var pg in new[] { pgInput, pgResult, pgCharts, pgDatabase, pgModels, pgActualEvaluation })
+            {
+                if (pg == null) continue;
+                pg.BackColor = BgMain;
+                ApplyThemeToControls(pg);
+            }
+
+            if (lblStatus != null) lblStatus.ForeColor = TextSecond;
+            InvalidateDashboardCharts();
+            pnlGPACard?.Invalidate();
+            Invalidate(true);
+        }
+
+        private void ApplyThemeToControls(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is Panel p)
+                {
+                    string panelTag = p.Tag?.ToString();
+                    if (panelTag == "card") p.BackColor = BgCard;
+                    else if (panelTag == "dashboardChart") p.BackColor = Color.Transparent;
+                    else p.BackColor = BgMain;
+                }
+                if (c is Label lbl)
+                {
+                    lbl.BackColor = Color.Transparent;
+                    // Акцентные цвета не трогаем
+                    if (lbl.ForeColor == AccentBlue ||
+                        lbl.ForeColor == AccentGreen ||
+                        lbl.ForeColor == AccentCyan ||
+                        lbl.ForeColor == Color.FromArgb(250, 180, 50))
+                    { }
+                    else if (lbl.Font.Bold && lbl.Font.Size >= 10f)
+                        lbl.ForeColor = TextPrimary;
+                    else
+                        lbl.ForeColor = TextSecond;
+                }
+                if (c is TextBox tb)
+                {
+                    tb.BackColor = BgCard;
+                    tb.ForeColor = TextPrimary;
+                }
+                if (c is RichTextBox rtb)
+                {
+                    rtb.BackColor = BgCard;
+                    rtb.ForeColor = TextPrimary;
+                }
+                if (c is CheckBox chk)
+                {
+                    chk.ForeColor = TextPrimary;
+                    chk.BackColor = Color.Transparent;
+                }
+                if (c is ComboBox combo)
+                {
+                    combo.BackColor = _isDarkTheme
+                        ? Color.FromArgb(38, 38, 60) : Color.White;
+                    combo.ForeColor = TextPrimary;
+                }
+                if (c is NumericUpDown nud)
+                {
+                    nud.BackColor = _isDarkTheme
+                        ? Color.FromArgb(38, 38, 60) : Color.White;
+                    nud.ForeColor = TextPrimary;
+                }
+                if (c is DataGridView dgv)
+                {
+                    dgv.BackgroundColor = BgCard;
+                    dgv.EnableHeadersVisualStyles = false;
+                    dgv.ColumnHeadersDefaultCellStyle.BackColor =
+                        _isDarkTheme ? Color.FromArgb(28, 43, 66) : Color.FromArgb(40, 77, 132);
+                    dgv.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+                    dgv.DefaultCellStyle.BackColor = BgCard;
+                    dgv.DefaultCellStyle.ForeColor = TextPrimary;
+                    dgv.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
+                    dgv.DefaultCellStyle.SelectionForeColor = Color.White;
+                    dgv.GridColor = BorderColor;
+                    dgv.AlternatingRowsDefaultCellStyle.BackColor =
+                        _isDarkTheme
+                            ? Color.FromArgb(33, 33, 52)
+                            : Color.FromArgb(248, 250, 255);
+                    dgv.AlternatingRowsDefaultCellStyle.SelectionBackColor =
+                        Color.FromArgb(41, 98, 163);
+                    dgv.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
+                }
+                ApplyThemeToControls(c);
+            }
+        }
+
+        // Обработчики событий
+
+        private void BtnPredict_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                if (nudTotalClasses.Value <= 0)
+                {
+                    MessageBox.Show("Общее количество занятий должно быть больше нуля.",
+                        "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                if (nudAbsences.Value > nudTotalClasses.Value)
+                {
+                    MessageBox.Show("Количество пропусков не может превышать общее количество занятий.",
+                        "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                PredictionAlgorithm selectedAlgorithm = cmbPredictionAlgorithm.SelectedIndex >= 0
+                    ? (PredictionAlgorithm)cmbPredictionAlgorithm.SelectedIndex
+                    : PredictionAlgorithm.SDCA;
+
+                _currentStudent = new StudentInput
+                {
+                    StudentName = txtStudentName.Text.Trim().Length > 0
+                        ? txtStudentName.Text.Trim() : "Студент",
+                    TotalClasses = (int)nudTotalClasses.Value,
+                    Absences = (float)nudAbsences.Value,
+                    CurrentAverageGrade = (float)nudCurrentAverageGrade.Value,
+                    HasPreviousFinalGrade = chkUsePreviousGrade.Checked,
+                    PreviousGrade = chkUsePreviousGrade.Checked
+                        ? (float)nudPreviousGrade.Value : 0f,
+                    AssignmentCompletion = (float)nudAssignmentCompletion.Value,
+                    OnTimeCompletion = (float)nudOnTimeCompletion.Value,
+                    Conferences = (float)nudConferences.Value,
+                    SocialActivity = (float)nudSocialActivity.Value,
+                    SleepHours = (float)nudSleepHours.Value,
+                    FamilySupport = (float)nudFamilySupport.Value,
+                    Motivation = (float)nudMotivation.Value,
+                    SelectedAlgorithm = selectedAlgorithm,
+                    Settings = new FieldSettings
+                    {
+                        UsePreviousGrade = chkUsePreviousGrade.Checked,
+                        UseAssignmentCompletion = true,
+                        UseOnTimeCompletion = true,
+                        UseConferences = chkUseConferences.Checked,
+                        UseSocialActivity = chkUseSocialActivity.Checked,
+                        UseSleepHours = chkUseSleepHours.Checked,
+                        UseFamilySupport = chkUseFamilySupport.Checked,
+                        UseMotivation = chkUseMotivation.Checked
+                    }
+                };
+
+                // Predict возвращает прогноз и метрики именно выбранного алгоритма.
+                _currentResult = _mlService.Predict(_currentStudent);
+                float gpa = _currentResult.PredictedGPA;
+                string conclusion = _recService.GetConclusion(gpa);
+                _currentRecs = _recService.Analyze(_currentStudent, gpa);
+
+                if (_editingId > 0)
+                {
+                    int updatedRecordId = _editingId;
+                    _dbService.UpdateStudent(
+                        updatedRecordId, _currentStudent, _currentResult, conclusion);
+                    _currentRecordId = updatedRecordId;
+                    SetStatus($"✏️ Запись «{_currentStudent.StudentName}» обновлена");
+                    CancelEdit();
+                }
+                else
+                {
+                    _dbService.SaveStudent(_currentStudent, _currentResult, conclusion);
+
+                    // SaveStudent сохраняет запись в SQLite. Получаем её ID из истории,
+                    // чтобы последующий Excel/PDF-отчёт был связан именно с этим прогнозом.
+                    List<StudentRecord> savedRecords = _dbService.GetAllStudents();
+                    _currentRecordId = savedRecords != null && savedRecords.Count > 0
+                        ? savedRecords[0].Id
+                        : -1;
+
+                    SetStatus($"✅ Балл для «{_currentStudent.StudentName}»: {gpa:F1}/10 — {GetAlgorithmDisplayName(_currentResult.Algorithm)}");
+                }
+
+                RefreshResultTab();
+                InvalidateDashboardCharts();
+                NavigateTo(1);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Не удалось рассчитать прогноз. Проверьте введённые данные.\n\n" + ex.Message,
+                    "Ошибка прогнозирования", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                SetStatus("❌ Ошибка прогнозирования");
+            }
+        }
+
+        private void RefreshResultTab()
+        {
+            float gpa = _currentResult.PredictedGPA;
+
+            Color gpaColor =
+                gpa >= 9f ? AccentGreen :
+                gpa >= 7f ? Color.FromArgb(80, 200, 120) :
+                gpa >= 5f ? Color.FromArgb(250, 200, 60) :
+                gpa >= 4f ? Color.FromArgb(240, 140, 40) :
+                            Color.FromArgb(240, 80, 80);
+
+            lblGPAValue.Text = $"{gpa:F2}";
+            lblGPAValue.ForeColor = gpaColor;
+            lblGPAName.Text = _currentStudent.StudentName;
+            lblGPAName.ForeColor = TextPrimary;
+            lblGPAConclusion.Text = _recService.GetConclusion(gpa);
+            lblGPAConclusion.ForeColor = gpaColor;
+            pnlGPACard.Invalidate();
+
+            lblR2Val.Text = $"{_currentResult.ModelR2:F4}";
+            lblMAEVal.Text = $"{_currentResult.ModelMAE:F4}";
+            lblRMSEVal.Text = $"{_currentResult.ModelRMSE:F4}";
+            lblSelectedAlgorithm.Text = "Метод прогнозирования: " +
+                GetAlgorithmDisplayName(_currentResult.Algorithm);
+
+            btnExportExcel.Enabled = true;
+            btnExportPdf.Enabled = true;
+            btnScenario.Enabled = true;
+            RefreshDashboard();
+
+            rtbRecommendations.Clear();
+            rtbRecommendations.BackColor = BgCard;
+
+            if (_currentRecs.Count == 0)
+            {
+                rtbRecommendations.SelectionFont =
+                    new Font("Segoe UI", 11f, FontStyle.Bold);
+                rtbRecommendations.SelectionColor = AccentGreen;
+                rtbRecommendations.AppendText("✅  Все показатели в норме!\n");
+                return;
+            }
+
+            foreach (var rec in _currentRecs)
+            {
+                Color hdr =
+                    rec.Priority == Priority.Critical ? Color.FromArgb(240, 80, 80) :
+                    rec.Priority == Priority.Important ? Color.FromArgb(240, 180, 40) :
+                                                        AccentGreen;
+                string tag =
+                    rec.Priority == Priority.Critical ? "🔴 КРИТИЧНО" :
+                    rec.Priority == Priority.Important ? "🟡 ВАЖНО" : "🟢 СОВЕТ";
+
+                rtbRecommendations.SelectionFont =
+                    new Font("Segoe UI", 10.5f, FontStyle.Bold);
+                rtbRecommendations.SelectionColor = hdr;
+                rtbRecommendations.AppendText($"[{tag}]  {rec.Category}\n");
+
+                rtbRecommendations.SelectionFont = new Font("Segoe UI", 10f);
+                rtbRecommendations.SelectionColor = TextPrimary;
+                rtbRecommendations.AppendText($"      {rec.Text}\n\n");
+            }
+
+        }
+
+        // Редактирование
+
+        private void BtnEditStudent_Click(object sender, EventArgs e)
+        {
+            if (dgvStudents.SelectedRows.Count == 0)
+            {
+                MessageBox.Show("Выберите студента для редактирования.",
+                    "Нет выбора", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            int id = (int)dgvStudents.SelectedRows[0].Tag;
+            LoadStudentForEdit(id);
+        }
+
+        private void DgvStudents_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
+        {
+            if (e.RowIndex < 0) return;
+            int id = (int)dgvStudents.Rows[e.RowIndex].Tag;
+            LoadStudentForEdit(id);
+        }
+
+        private void LoadStudentForEdit(int id)
+        {
+            var rec = _dbService.GetById(id);
+            if (rec == null) return;
+
+            // После внесения фактической итоговой оценки прогноз становится
+            // завершённым наблюдением. Его нельзя пересчитывать в той же записи,
+            // иначе сравнение прогноза с фактом потеряет смысл.
+            if (rec.HasActualFinalGrade)
+            {
+                MessageBox.Show(
+                    "Для этой записи уже внесена фактическая итоговая оценка. " +
+                    "Чтобы сохранить корректность оценки точности, исходный прогноз нельзя изменять. " +
+                    "Создайте новую запись, если требуется построить обновлённый прогноз.",
+                    "Прогноз уже оценён",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            _editingId = id;
+
+            // Заполняем форму. Для старых записей, созданных до добавления
+            // новых академических полей, значения придётся указать вручную.
+            txtStudentName.Text = rec.StudentName;
+            int storedTotalClasses = rec.TotalClasses > 0 ? rec.TotalClasses : 1;
+            nudTotalClasses.Value = Math.Max(nudTotalClasses.Minimum,
+                Math.Min(nudTotalClasses.Maximum, storedTotalClasses));
+            nudAbsences.Maximum = nudTotalClasses.Value;
+            nudAbsences.Value = (decimal)Math.Max(0, Math.Min(
+                (float)nudTotalClasses.Value, rec.Absences));
+            nudCurrentAverageGrade.Value = (decimal)Math.Max(0, Math.Min(10, rec.CurrentAverageGrade));
+            nudPreviousGrade.Value = (decimal)Math.Max(0, Math.Min(10, rec.PreviousGrade));
+            nudAssignmentCompletion.Value = (decimal)Math.Max(0, Math.Min(100, rec.AssignmentCompletion));
+            nudOnTimeCompletion.Value = (decimal)Math.Max(0, Math.Min(100, rec.OnTimeCompletion));
+            nudConferences.Value = (decimal)Math.Max(0, Math.Min(5, rec.Conferences));
+            nudSocialActivity.Value = (decimal)Math.Max(0, Math.Min(20, rec.SocialActivity));
+            nudSleepHours.Value = (decimal)Math.Max(0, Math.Min(12, rec.SleepHours));
+            nudFamilySupport.Value = (decimal)Math.Max(0, Math.Min(10, rec.FamilySupport));
+            nudMotivation.Value = (decimal)Math.Max(0, Math.Min(10, rec.Motivation));
+
+            chkUsePreviousGrade.Checked = rec.HasPreviousFinalGrade && rec.UsePreviousGrade;
+            nudPreviousGrade.Enabled = chkUsePreviousGrade.Checked;
+            chkUseConferences.Checked = rec.UseConferences;
+            chkUseSocialActivity.Checked = rec.UseSocialActivity;
+            chkUseSleepHours.Checked = rec.UseSleepHours;
+            chkUseFamilySupport.Checked = rec.UseFamilySupport;
+            chkUseMotivation.Checked = rec.UseMotivation;
+            cmbPredictionAlgorithm.SelectedIndex = (int)rec.Algorithm;
+            UpdateAttendancePreview();
+
+            if (rec.TotalClasses <= 0)
+            {
+                MessageBox.Show(
+                    "Эта запись была создана до обновления математической модели. " +
+                    "Общее количество занятий и текущая средняя оценка в старой базе не сохранены. " +
+                    "Укажите их вручную перед новым прогнозом.",
+                    "Старый формат записи", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+
+            // Показываем режим редактирования
+            lblEditMode.Text = $"✏️  Режим редактирования: «{rec.StudentName}»  (ID {id})";
+            lblEditMode.Visible = true;
+
+            // Показываем кнопку отмены
+            if (btnCancelEdit != null)
+                btnCancelEdit.Visible = true;
+
+            btnPredict.Text = "  💾   Сохранить изменения";
+
+            NavigateTo(0);
+            SetStatus($"✏️ Редактирование: «{rec.StudentName}»");
+        }
+
+        private void CancelEdit()
+        {
+            _editingId = -1;
+            lblEditMode.Visible = false;
+            btnPredict.Text = "  🔍   Рассчитать прогноз";
+
+            if (btnCancelEdit != null)
+                btnCancelEdit.Visible = false;
+
+            SetStatus("✅ Редактирование отменено");
+        }
+
+        // База данных
+
+        private void RefreshDatabase()
+        {
+            string query = txtSearch.Text.StartsWith("🔍") ? "" : txtSearch.Text;
+            var records = string.IsNullOrWhiteSpace(query)
+                ? _dbService.GetAllStudents()
+                : _dbService.SearchStudents(query);
+
+            dgvStudents.Rows.Clear();
+            int rowNum = records.Count;
+            foreach (var r in records)
+            {
+                dgvStudents.Rows.Add(
+                    rowNum--,           // порядковый номер
+                    r.StudentName, r.CreatedAt,
+                    $"{r.PredictedGPA:F1}",
+                    r.HasActualFinalGrade ? $"{r.ActualFinalGrade:F1}" : "—",
+                    r.HasActualFinalGrade
+                        ? $"{r.ActualFinalGrade - r.PredictedGPA:+0.0;-0.0;0.0}"
+                        : "—",
+                    GetAlgorithmDisplayName(r.Algorithm),
+                    $"{r.Absences:F0}",
+                    r.UsePreviousGrade ? $"{r.PreviousGrade:F1}" : "—",
+                    r.UseAssignmentCompletion ? $"{r.AssignmentCompletion:F0}%" : "—",
+                    r.UseOnTimeCompletion ? $"{r.OnTimeCompletion:F0}%" : "—",
+                    r.UseConferences ? $"{r.Conferences:F0}" : "—",
+                    r.UseSocialActivity ? $"{r.SocialActivity:F0}" : "—",
+                    r.UseSleepHours ? $"{r.SleepHours:F1}" : "—",
+                    r.UseFamilySupport ? $"{r.FamilySupport:F0}" : "—",
+                    r.UseMotivation ? $"{r.Motivation:F0}" : "—",
+                    r.Conclusion);
+
+                // Сохраняем реальный ID в Tag строки для операций
+                dgvStudents.Rows[dgvStudents.Rows.Count - 1].Tag = r.Id;
+            }
+
+            var (total, avg, max, min) = _dbService.GetStatistics();
+            lblDbTotal.Text = total.ToString();
+            lblDbAvg.Text = total > 0 ? $"{avg:F1}" : "—";
+            lblDbMax.Text = total > 0 ? $"{max:F1}" : "—";
+            lblDbMin.Text = total > 0 ? $"{min:F1}" : "—";
+        }
+
+        private void BtnOpenPairedForecast_Click(object sender, EventArgs e)
+        {
+            if (_mlService == null)
+            {
+                MessageBox.Show(
+                    "Модель ещё не готова. Повторите попытку после завершения загрузки.",
+                    "Модель не готова",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            if (_currentStudent == null)
+            {
+                MessageBox.Show(
+                    "Сначала перейдите на вкладку «Ввод данных» и рассчитайте обычный прогноз. " +
+                    "После этого исходные данные можно будет использовать для попарного сравнения.",
+                    "Нет исходных данных",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                NavigateTo(0);
+                return;
+            }
+
+            using (var form = new PairedForecastForm(
+                _dbService, _mlService, _currentStudent, _isDarkTheme))
+            {
+                form.ShowDialog(this);
+            }
+        }
+
+        private void BtnActualGrade_Click(object sender, EventArgs e)
+        {
+            if (dgvStudents.SelectedRows.Count == 0)
+            {
+                MessageBox.Show(
+                    "Выберите прогноз, для которого нужно внести фактическую оценку.",
+                    "Нет выбранной записи",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            int id = (int)dgvStudents.SelectedRows[0].Tag;
+            StudentRecord record = _dbService.GetById(id);
+            if (record == null)
+            {
+                MessageBox.Show(
+                    "Выбранная запись не найдена в базе данных.",
+                    "Запись не найдена",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                RefreshDatabase();
+                return;
+            }
+
+            using (var form = new ActualGradeForm(_dbService, record, _isDarkTheme))
+            {
+                if (form.ShowDialog(this) == DialogResult.OK)
+                {
+                    RefreshDatabase();
+                    RefreshActualEvaluation();
+
+                    StudentRecord updated = _dbService.GetById(id);
+                    if (updated != null && updated.HasActualFinalGrade)
+                    {
+                        float error = updated.ActualFinalGrade - updated.PredictedGPA;
+                        SetStatus(
+                            "✅ Фактическая оценка сохранена. Отклонение: " +
+                            error.ToString("+0.0;-0.0;0.0") + " балла.");
+                    }
+                    else
+                    {
+                        SetStatus("✅ Фактическая оценка удалена. Прогноз сохранён.");
+                    }
+                }
+            }
+        }
+
+        private void BtnDeleteStudent_Click(object sender, EventArgs e)
+        {
+            if (dgvStudents.SelectedRows.Count == 0) return;
+            int id = (int)dgvStudents.SelectedRows[0].Tag;
+            string nm = dgvStudents.SelectedRows[0].Cells["StudentName"].Value.ToString();
+
+            if (MessageBox.Show($"Удалить запись «{nm}»?", "Подтверждение",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+
+            _dbService.DeleteStudent(id);
+            if (_editingId == id) CancelEdit();
+            RefreshDatabase();
+            SetStatus($"🗑️ Запись «{nm}» удалена");
+        }
+
+        // Импорт студентов из Excel
+
+        private void BtnImportExcel_Click(object sender, EventArgs e)
+        {
+            using (var dlg = new OpenFileDialog
+            {
+                Filter = "Excel файлы (*.xlsx)|*.xlsx",
+                Title = "Выберите файл с данными студентов"
+            })
+            {
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+
+                try
+                {
+                    int imported = 0, skipped = 0;
+
+                    using (var workbook = new ClosedXML.Excel.XLWorkbook(dlg.FileName))
+                    {
+                        var ws = workbook.Worksheet(1);
+                        int lastRow = ws.LastRowUsed().RowNumber();
+                        int lastCol = ws.LastColumnUsed().ColumnNumber();
+
+                        // Читаем заголовки и определяем индексы столбцов
+                        var colMap = new Dictionary<string, int>();
+
+                        for (int col = 1; col <= lastCol; col++)
+                        {
+                            string header = ws.Cell(1, col).GetString().Trim().ToLower();
+                            string field = DetectColumnField(header);
+                            if (field != null && !colMap.ContainsKey(field))
+                                colMap[field] = col;
+                        }
+
+                        // Для новой модели обязательны имя, общее количество занятий,
+                        // пропуски, текущая оценка и два показателя выполнения заданий.
+                        string[] requiredColumns = { "name", "classes", "abs", "current", "assign", "ontime" };
+                        var missingColumns = new List<string>();
+                        foreach (string field in requiredColumns)
+                            if (!colMap.ContainsKey(field)) missingColumns.Add(field);
+
+                        if (missingColumns.Count > 0)
+                        {
+                            MessageBox.Show(
+                                "В Excel не найдены обязательные столбцы: " +
+                                string.Join(", ", missingColumns) + ".\n\n" +
+                                "Скачайте новый шаблон Excel и заполните обязательные поля.",
+                                "Ошибка импорта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            return;
+                        }
+
+                        SetStatus("⏳ Импорт студентов...");
+                        Application.DoEvents();
+
+                        for (int row = 2; row <= lastRow; row++)
+                        {
+                            try
+                            {
+                                string name = colMap.ContainsKey("name")
+                                    ? ws.Cell(row, colMap["name"]).GetString().Trim()
+                                    : "";
+                                if (string.IsNullOrEmpty(name)) { skipped++; continue; }
+
+                                // Не принимаем пустые обязательные значения за реальные нули.
+                                string[] requiredValues = { "classes", "abs", "current", "assign", "ontime" };
+                                bool hasAllRequiredValues = true;
+                                foreach (string field in requiredValues)
+                                {
+                                    if (ws.Cell(row, colMap[field]).IsEmpty())
+                                    {
+                                        hasAllRequiredValues = false;
+                                        break;
+                                    }
+                                }
+                                if (!hasAllRequiredValues)
+                                {
+                                    skipped++;
+                                    continue;
+                                }
+
+                                int totalClasses = (int)GetCellValue(ws, row, colMap, "classes", 0, 1000);
+                                if (totalClasses <= 0)
+                                {
+                                    skipped++;
+                                    continue;
+                                }
+                                float absences = GetCellValue(ws, row, colMap, "abs", 0, totalClasses);
+                                float currentGrade = GetCellValue(ws, row, colMap, "current", 0, 10);
+                                bool hasPreviousGrade = colMap.ContainsKey("prev") &&
+                                    !ws.Cell(row, colMap["prev"]).IsEmpty();
+                                float prev = hasPreviousGrade
+                                    ? GetCellValue(ws, row, colMap, "prev", 0, 10) : 0f;
+                                float assign = GetCellValue(ws, row, colMap, "assign", 0, 100);
+                                float ontime = GetCellValue(ws, row, colMap, "ontime", 0, 100);
+                                float conf = GetCellValue(ws, row, colMap, "conf", 0, 5);
+                                float social = GetCellValue(ws, row, colMap, "social", 0, 20);
+                                float sleep = GetCellValue(ws, row, colMap, "sleep", 0, 12);
+                                float family = GetCellValue(ws, row, colMap, "family", 0, 10);
+                                float motiv = GetCellValue(ws, row, colMap, "motiv", 0, 10);
+
+                                var settings = new FieldSettings
+                                {
+                                    UsePreviousGrade = hasPreviousGrade,
+                                    UseAssignmentCompletion = true,
+                                    UseOnTimeCompletion = true,
+                                    UseConferences = colMap.ContainsKey("conf"),
+                                    UseSocialActivity = colMap.ContainsKey("social"),
+                                    UseSleepHours = colMap.ContainsKey("sleep"),
+                                    UseFamilySupport = colMap.ContainsKey("family"),
+                                    UseMotivation = colMap.ContainsKey("motiv")
+                                };
+
+                                var input = new StudentInput
+                                {
+                                    StudentName = name,
+                                    TotalClasses = totalClasses,
+                                    Absences = absences,
+                                    CurrentAverageGrade = currentGrade,
+                                    HasPreviousFinalGrade = hasPreviousGrade,
+                                    PreviousGrade = prev,
+                                    AssignmentCompletion = assign,
+                                    OnTimeCompletion = ontime,
+                                    Conferences = conf,
+                                    SocialActivity = social,
+                                    SleepHours = sleep,
+                                    FamilySupport = family,
+                                    Motivation = motiv,
+                                    SelectedAlgorithm = cmbPredictionAlgorithm.SelectedIndex >= 0
+                                        ? (PredictionAlgorithm)cmbPredictionAlgorithm.SelectedIndex
+                                        : PredictionAlgorithm.SDCA,
+                                    Settings = settings
+                                };
+
+                                if (totalClasses <= 0 || absences > totalClasses)
+                                {
+                                    skipped++;
+                                    continue;
+                                }
+
+                                PredictionResult result = _mlService.Predict(input);
+                                float gpa = result.PredictedGPA;
+
+                                _dbService.SaveStudent(input, result,
+                                    _recService.GetConclusion(gpa));
+                                imported++;
+                            }
+                            catch { skipped++; }
+                        }
+                    }
+
+                    RefreshDatabase();
+                    SetStatus(
+                        $"✅ Импорт завершён: {imported} добавлено, {skipped} пропущено");
+
+                    MessageBox.Show(
+                        $"Импорт завершён!\n\n" +
+                        $"✅ Добавлено студентов: {imported}\n" +
+                        $"⚠️ Пропущено строк: {skipped}\n\n" +
+                        $"GPA рассчитан автоматически для каждого студента.",
+                        "Импорт завершён",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(
+                        $"Ошибка при чтении файла:\n{ex.Message}",
+                        "Ошибка импорта",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        // Определение поля по заголовку столбца
+
+        private string DetectColumnField(string header)
+        {
+
+            // Имя
+            var nameVariants = new[]
+            {
+        "имя", "фио", "ф.и.о", "ф.и.о.", "name", "студент",
+        "ученик", "учащийся", "фамилия", "фамилия имя",
+        "фамилия имя отчество"
+    };
+            if (ContainsAny(header, nameVariants)) return "name";
+
+            // Н-ки / пропуски
+            var absVariants = new[]
+            {
+        "н-ки", "н-ка", "нки", "нка", "н.к", "пропуск", "пропуски",
+        "кол-во пропусков", "кол пропусков", "количество пропусков",
+        "количество прогулов", "кол-во прогулов", "прогул", "прогулы",
+        "пропущено", "пропуски пар", "количество пропусков пар",
+        "пропущенные пары", "отсутствие", "absence", "absences",
+        "неявки", "неявка"
+    };
+            if (ContainsAny(header, absVariants)) return "abs";
+
+            // Общее количество занятий
+            var totalClassesVariants = new[]
+            {
+        "общее количество занятий", "количество занятий", "кол-во занятий",
+        "всего занятий", "занятий всего", "total classes", "totalclasses", "classes"
+    };
+            if (ContainsAny(header, totalClassesVariants)) return "classes";
+
+            // Текущая средняя оценка — отдельно от предыдущей итоговой оценки
+            var currentGradeVariants = new[]
+            {
+        "текущая средняя оценка", "текущий средний балл", "текущая оценка",
+        "текущий балл", "средняя текущая оценка", "current average grade",
+        "current grade", "currentaveragegrade"
+    };
+            if (ContainsAny(header, currentGradeVariants)) return "current";
+
+            // Предыдущая итоговая оценка (необязательная)
+            var prevVariants = new[]
+            {
+        "предыдущая итоговая оценка", "предыдущая оценка", "предыдущий балл",
+        "пред. балл", "пред балл", "прошлая оценка", "прошлый балл",
+        "предыд балл", "предыд. балл", "прошлый gpa"
+    };
+            if (ContainsAny(header, prevVariants)) return "prev";
+
+            // Выполнение заданий
+            var assignVariants = new[]
+            {
+        "задания", "задание", "кол-во заданий", "количество заданий",
+        "выполненные задания", "выполнение заданий", "кол выполненных",
+        "количество выполненных заданий", "выполнено заданий",
+        "сдано заданий", "задания %", "задания%", "задан",
+        "assignments", "homework", "выполн задан", "вып задан"
+    };
+            if (ContainsAny(header, assignVariants)) return "assign";
+
+            // В срок
+            var ontimeVariants = new[]
+            {
+        "в срок", "срок", "дедлайн", "дедлайны", "в время",
+        "вовремя", "во время", "своевременно",
+        "в срок выполненные задания",
+        "количество выполненных в срок заданий",
+        "количество заданий выполненных без просрочки",
+        "задания без просрочки", "без просрочки", "просрочка",
+        "сдано в срок", "выполнено в срок", "в срок %", "в срок%",
+        "ontime", "on time", "deadline", "вср задан", "в ср задан"
+    };
+            if (ContainsAny(header, ontimeVariants)) return "ontime";
+
+            // Конференции
+            var confVariants = new[]
+            {
+        "конференции", "конференция", "конф", "конф.",
+        "количество конференций", "кол-во конференций",
+        "научные конференции", "количество научных конференций",
+        "участие в конференциях", "количество участий в конференциях",
+        "количество участий в научных конференциях",
+        "науч конф", "н конф", "conference", "conferences",
+        "кол конф", "уч конф", "участие конф"
+    };
+            if (ContainsAny(header, confVariants)) return "conf";
+
+            // Общественная деятельность
+            var socialVariants = new[]
+            {
+        "общественная деятельность", "общественная",
+        "общ деятельность", "общ. деятельность",
+        "количество общественной деятельности",
+        "кол-во общественной деятельности",
+        "общественная активность", "волонтёр", "волонтер",
+        "мероприятия", "количество мероприятий", "кол-во мероприятий",
+        "общ акт", "обществ деят", "social", "соц деят",
+        "соц активность", "обществ акт"
+    };
+            if (ContainsAny(header, socialVariants)) return "social";
+
+            // Часы сна
+            var sleepVariants = new[]
+            {
+        "сон", "сна", "часы сна", "количество часов сна",
+        "кол-во часов сна", "кол часов сна", "ч сна",
+        "продолжительность сна", "sleep", "часы отдыха",
+        "ч сон", "час сна"
+    };
+            if (ContainsAny(header, sleepVariants)) return "sleep";
+
+            // Поддержка семьи
+            var familyVariants = new[]
+            {
+        "семья", "семьи", "поддержка семьи", "поддержка",
+        "участие в жизни семьи", "семейная поддержка",
+        "поддержка со стороны семьи", "участие семьи",
+        "family", "support", "сем поддержка", "семья поддержка",
+        "пддержка семьи", "под семьи"
+    };
+            if (ContainsAny(header, familyVariants)) return "family";
+
+            // Мотивация
+            var motivVariants = new[]
+            {
+        "мотивация", "мотив", "рвение к учебе", "рвение к знаниям",
+        "рвение к познанию нового", "рвение", "желание учиться",
+        "желание", "стремление", "motivation", "заинтересованность",
+        "интерес", "мотивированность", "мот", "мотив к учебе",
+        "рвен учеба", "рвен знания"
+    };
+            if (ContainsAny(header, motivVariants)) return "motiv";
+
+            return null;
+        }
+
+        //  Проверка совпадения заголовка с вариантами 
+
+        private bool ContainsAny(string header, string[] variants)
+        {
+            foreach (var v in variants)
+            {
+                // Полное совпадение
+                if (header == v) return true;
+                // Заголовок содержит вариант
+                if (header.Contains(v)) return true;
+                // Вариант содержит заголовок (для сокращений)
+                if (v.Contains(header) && header.Length >= 3) return true;
+            }
+            return false;
+        }
+
+        //  Получение значения ячейки 
+
+        private float GetCellValue(
+            ClosedXML.Excel.IXLWorksheet ws, int row,
+            Dictionary<string, int> colMap, string field,
+            float min, float max)
+        {
+            if (!colMap.ContainsKey(field)) return min;
+            return ParseCell(ws.Cell(row, colMap[field]), min, max);
+        }
+
+        private float ParseCell(ClosedXML.Excel.IXLCell cell, float min, float max)
+        {
+            try
+            {
+                string s = cell.GetString().Trim().TrimEnd('%');
+                if (float.TryParse(s.Replace(',', '.'),
+                    System.Globalization.NumberStyles.Any,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out float val))
+                    return Math.Max(min, Math.Min(max, val));
+            }
+            catch { }
+            return min;
+        }
+
+        //  Загрузка шаблона Excel 
+
+        private void BtnDownloadTemplate_Click(object sender, EventArgs e)
+        {
+            using (var dlg = new SaveFileDialog
+            {
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                FileName = "Шаблон_студенты"
+            })
+            {
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    using (var wb = new ClosedXML.Excel.XLWorkbook())
+                    {
+                        var ws = wb.Worksheets.Add("Студенты");
+
+                        // Заголовки
+                        var headers = new[]
+                        {
+                    "Имя", "Всего занятий", "Пропуски", "Текущая средняя оценка",
+                    "Предыдущая итоговая оценка (необязательно)", "Выполнение заданий %",
+                    "Выполнено в срок %", "Конференции", "Общественная деятельность",
+                    "Сон", "Поддержка семьи", "Мотивация"
+                };
+                        for (int i = 0; i < headers.Length; i++)
+                        {
+                            ws.Cell(1, i + 1).Value = headers[i];
+                            ws.Cell(1, i + 1).Style.Font.Bold = true;
+                            ws.Cell(1, i + 1).Style.Fill.BackgroundColor =
+                                ClosedXML.Excel.XLColor.FromColor(Color.FromArgb(41, 98, 163));
+                            ws.Cell(1, i + 1).Style.Font.FontColor =
+                                ClosedXML.Excel.XLColor.White;
+                        }
+
+                        // Подсказки во второй строке
+                        var hints = new[]
+                        {
+                    "Иванов Иван", "1-1000", "0-число занятий", "0-10",
+                    "Можно оставить пустым", "0-100", "0-100", "0-5",
+                    "0-20", "0-12", "0-10", "0-10"
+                };
+                        for (int i = 0; i < hints.Length; i++)
+                        {
+                            ws.Cell(2, i + 1).Value = hints[i];
+                            ws.Cell(2, i + 1).Style.Font.Italic = true;
+                            ws.Cell(2, i + 1).Style.Font.FontColor =
+                                ClosedXML.Excel.XLColor.Gray;
+                        }
+
+                        // Пример данных
+                        var example = new object[]
+                        {
+                    "Петров Пётр", 60, 5, 7.5, 8.0, 90, 85, 2, 8, 7.5, 8, 8
+                        };
+                        for (int i = 0; i < example.Length; i++)
+                            ws.Cell(3, i + 1).Value =
+                                ClosedXML.Excel.XLCellValue.FromObject(example[i]);
+
+                        ws.Columns().AdjustToContents();
+                        wb.SaveAs(dlg.FileName);
+                    }
+
+                    MessageBox.Show(
+                        "Шаблон сохранён!\n\n" +
+                        "Заполните данные начиная со строки 3\n" +
+                        "(строка 2 — подсказки, можно удалить).",
+                        "Шаблон готов",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+
+                    System.Diagnostics.Process.Start(dlg.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка:\n{ex.Message}", "Ошибка",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        // Сравниваем значения истории по их смысловому типу, а не как строки.
+        // Это особенно важно для процентов: текстовая сортировка ставила бы 100, 65, 80, 85.
+        private void DgvStudents_SortCompare(object sender, DataGridViewSortCompareEventArgs e)
+        {
+            string columnName = dgvStudents.Columns[e.Column.Index].Name;
+
+            if (columnName == "CreatedAt")
+            {
+                DateTime leftDate;
+                DateTime rightDate;
+                bool leftValid = DateTime.TryParse(
+                    Convert.ToString(e.CellValue1),
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out leftDate);
+                bool rightValid = DateTime.TryParse(
+                    Convert.ToString(e.CellValue2),
+                    System.Globalization.CultureInfo.CurrentCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out rightDate);
+
+                if (leftValid && rightValid)
+                {
+                    e.SortResult = DateTime.Compare(leftDate, rightDate);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            if (IsNumericHistoryColumn(columnName))
+            {
+                string leftText = Convert.ToString(e.CellValue1)?.Trim();
+                string rightText = Convert.ToString(e.CellValue2)?.Trim();
+                bool leftMissing = string.IsNullOrEmpty(leftText) || leftText == "—";
+                bool rightMissing = string.IsNullOrEmpty(rightText) || rightText == "—";
+
+                // Отсутствующие значения считаются меньше чисел; направление
+                // сортировки DataGridView применяет автоматически.
+                if (leftMissing || rightMissing)
+                {
+                    e.SortResult = leftMissing == rightMissing
+                        ? 0
+                        : (leftMissing ? -1 : 1);
+                    e.Handled = true;
+                    return;
+                }
+
+                decimal leftNumber;
+                decimal rightNumber;
+                if (TryParseHistoryNumber(leftText, out leftNumber) &&
+                    TryParseHistoryNumber(rightText, out rightNumber))
+                {
+                    e.SortResult = leftNumber.CompareTo(rightNumber);
+                    e.Handled = true;
+                    return;
+                }
+            }
+
+            e.SortResult = string.Compare(
+                Convert.ToString(e.CellValue1),
+                Convert.ToString(e.CellValue2),
+                StringComparison.CurrentCultureIgnoreCase);
+            e.Handled = true;
+        }
+
+        private static bool IsNumericHistoryColumn(string columnName)
+        {
+            switch (columnName)
+            {
+                case "Id":
+                case "PredictedGPA":
+                case "ActualFinalGrade":
+                case "ForecastError":
+                case "Absences":
+                case "PreviousGrade":
+                case "AssignmentCompletion":
+                case "OnTimeCompletion":
+                case "Conferences":
+                case "SocialActivity":
+                case "SleepHours":
+                case "FamilySupport":
+                case "Motivation":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool TryParseHistoryNumber(string value, out decimal number)
+        {
+            if (value == null)
+            {
+                number = 0m;
+                return false;
+            }
+
+            string normalized = value.Trim().TrimEnd('%').Trim();
+            return decimal.TryParse(
+                normalized,
+                System.Globalization.NumberStyles.Number | System.Globalization.NumberStyles.AllowLeadingSign,
+                System.Globalization.CultureInfo.CurrentCulture,
+                out number) ||
+                decimal.TryParse(
+                    normalized,
+                    System.Globalization.NumberStyles.Number | System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out number);
+        }
+
+        private void DgvStudents_CellFormatting(object sender,
+            DataGridViewCellFormattingEventArgs e)
+        {
+            if (e.Value == null) return;
+
+            string columnName = dgvStudents.Columns[e.ColumnIndex].Name;
+            if (columnName == "PredictedGPA")
+            {
+                if (float.TryParse(e.Value.ToString(), out float gpa))
+                {
+                    e.CellStyle.ForeColor =
+                        gpa >= 7f ? AccentGreen :
+                        gpa >= 5f ? Color.FromArgb(240, 180, 40) :
+                                    Color.FromArgb(240, 80, 80);
+                    e.CellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+                }
+            }
+            else if (columnName == "ActualFinalGrade" && e.Value.ToString() != "—")
+            {
+                e.CellStyle.ForeColor = AccentCyan;
+                e.CellStyle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            }
+            else if (columnName == "ForecastError" && e.Value.ToString() != "—")
+            {
+                if (float.TryParse(e.Value.ToString(), out float error))
+                {
+                    float absoluteError = Math.Abs(error);
+                    e.CellStyle.ForeColor = absoluteError <= 0.5f
+                        ? AccentGreen
+                        : absoluteError <= 1.0f
+                            ? Color.FromArgb(240, 180, 40)
+                            : Color.FromArgb(240, 80, 80);
+                    e.CellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+            }
+        }
+
+        //  Экспорт 
+
+        private void BtnExportExcel_Click(object sender, EventArgs e)
+        {
+            if (_currentResult == null) return;
+            using (var dlg = new SaveFileDialog
+            {
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                FileName = $"GPA_{_currentStudent.StudentName}_{DateTime.Now:yyyyMMdd}"
+            })
+            {
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    StudentRecord savedRecord = _currentRecordId > 0
+                        ? _dbService.GetById(_currentRecordId)
+                        : null;
+
+                    _exportService.ExportToExcel(
+                        _currentStudent, _currentResult, _currentRecs,
+                        savedRecord, dlg.FileName);
+                    MessageBox.Show("Сохранено!", "Готово",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    System.Diagnostics.Process.Start(dlg.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка:\n{ex.Message}", "Ошибка",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void BtnExportPdf_Click(object sender, EventArgs e)
+        {
+            if (_currentResult == null) return;
+            using (var dlg = new SaveFileDialog
+            {
+                Filter = "PDF (*.pdf)|*.pdf",
+                FileName = $"GPA_{_currentStudent.StudentName}_{DateTime.Now:yyyyMMdd}"
+            })
+            {
+                if (dlg.ShowDialog() != DialogResult.OK) return;
+                try
+                {
+                    StudentRecord savedRecord = _currentRecordId > 0
+                        ? _dbService.GetById(_currentRecordId)
+                        : null;
+
+                    _exportService.ExportToPdf(
+                        _currentStudent, _currentResult, _currentRecs,
+                        savedRecord, dlg.FileName);
+                    MessageBox.Show("Сохранено!", "Готово",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    System.Diagnostics.Process.Start(dlg.FileName);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка:\n{ex.Message}", "Ошибка",
+                        MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        // Графики
+
+        private void BtnPredict_Paint(object sender, PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            var btn = sender as Button;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var br = new LinearGradientBrush(btn.ClientRectangle,
+                AccentPurple,
+                AccentBlue, 35f))
+            using (var path = RoundRect(btn.ClientRectangle, 12))
+                g.FillPath(br, path);
+            using (var sf = new StringFormat
+            {
+                Alignment = StringAlignment.Center,
+                LineAlignment = StringAlignment.Center
+            })
+                g.DrawString(btn.Text,
+                    new Font("Segoe UI", 12f, FontStyle.Bold),
+                    Brushes.White, btn.ClientRectangle, sf);
+        }
+
+        private void PnlGPACard_Paint(object sender, PaintEventArgs e)
+        {
+            if (_currentResult == null) return;
+            var g = e.Graphics;
+            var pnl = sender as Panel;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float gpa = _currentResult.PredictedGPA;
+            Color edge =
+                gpa >= 7f ? AccentGreen :
+                gpa >= 5f ? Color.FromArgb(250, 200, 60) :
+                            Color.FromArgb(240, 80, 80);
+            using (var br = new LinearGradientBrush(
+                new Rectangle(0, 0, pnl.Width / 2, pnl.Height),
+                Color.FromArgb(30, edge), Color.Transparent,
+                LinearGradientMode.Horizontal))
+                g.FillRectangle(br, 0, 0, pnl.Width / 2, pnl.Height);
+            g.FillRectangle(new SolidBrush(edge), 0, 0, 5, pnl.Height);
+        }
+
+        private void RefreshDashboard()
+        {
+            if (dashboardMetricValues == null || dashboardMetricValues.Length < 4)
+                return;
+
+            if (_currentStudent == null)
+            {
+                dashboardMetricValues[0].Text = "—";
+                dashboardMetricValues[1].Text = "—";
+                dashboardMetricValues[2].Text = "—";
+                dashboardMetricValues[3].Text = "—";
+                dashboardMetricHints[0].Text = "Ожидает расчёта";
+                dashboardMetricHints[1].Text = "Нет данных";
+                dashboardMetricHints[2].Text = "Нет данных";
+                dashboardMetricHints[3].Text = "Нет данных";
+            }
+            else
+            {
+                dashboardMetricValues[0].Text = _currentResult == null
+                    ? "—" : _currentResult.PredictedGPA.ToString("F1") + "/10";
+                dashboardMetricValues[1].Text = _currentStudent.AttendanceRate.ToString("F1") + "%";
+                dashboardMetricValues[2].Text = _currentStudent.CurrentAverageGrade.ToString("F1") + "/10";
+                dashboardMetricValues[3].Text = _currentStudent.AssignmentCompletion.ToString("F0") + "%";
+
+                dashboardMetricHints[0].Text = _currentResult == null
+                    ? "Ожидает расчёта" : GetAlgorithmDisplayName(_currentResult.Algorithm);
+                dashboardMetricHints[1].Text = _currentStudent.Absences.ToString("F0") +
+                    " пропусков из " + _currentStudent.TotalClasses;
+                dashboardMetricHints[2].Text = _currentStudent.HasPreviousFinalGrade
+                    ? "Предыдущая оценка: " + _currentStudent.PreviousGrade.ToString("F1")
+                    : "Предыдущая оценка не указана";
+                dashboardMetricHints[3].Text = "Доля выполненных заданий";
+            }
+
+            InvalidateDashboardCharts();
+        }
+
+        private void PnlAttendanceGauge_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int width = ((Control)sender).ClientSize.Width;
+            int height = ((Control)sender).ClientSize.Height;
+            if (width < 180 || height < 190) return;
+
+            float attendance = _currentStudent == null ? 0f :
+                Math.Max(0f, Math.Min(100f, _currentStudent.AttendanceRate)) / 100f;
+            float assignments = _currentStudent == null ? 0f :
+                Math.Max(0f, Math.Min(100f, _currentStudent.AssignmentCompletion)) / 100f;
+            float onTime = _currentStudent == null ? 0f :
+                Math.Max(0f, Math.Min(100f, _currentStudent.OnTimeCompletion)) / 100f;
+            float animation = GetChartAnimationEase();
+
+            float centerX = width / 2f;
+            float maxRadius = Math.Min(73f, Math.Min((width - 48f) / 2f, (height - 108f) / 2.1f));
+            maxRadius = Math.Max(52f, maxRadius);
+            float centerY = Math.Min(99f, Math.Max(84f, maxRadius + 18f));
+            float[] radii = { maxRadius, maxRadius - 15f, maxRadius - 30f };
+            float[] values = { attendance, assignments, onTime };
+            Color[] colors = { AccentPurple, AccentBlue, AccentCyan };
+
+            for (int i = 0; i < radii.Length; i++)
+            {
+                float radius = radii[i];
+                RectangleF arcBounds = new RectangleF(
+                    centerX - radius, centerY - radius, radius * 2f, radius * 2f);
+
+                using (var track = new Pen(Color.FromArgb(31, 51, 88), 9.5f))
+                {
+                    track.StartCap = LineCap.Round;
+                    track.EndCap = LineCap.Round;
+                    g.DrawArc(track, arcBounds, 135f, 270f);
+                }
+
+                if (values[i] > 0.001f)
+                {
+                    using (var progressPen = new Pen(colors[i], 9.5f))
+                    {
+                        progressPen.StartCap = LineCap.Round;
+                        progressPen.EndCap = LineCap.Round;
+                        g.DrawArc(progressPen, arcBounds, 135f,
+                            270f * values[i] * animation);
+                    }
+                }
+            }
+
+            // В центре оставляем только значение: оно выровнено по геометрическому
+            // центру трёх колец и не пересекается с дугами.
+            string centerValue = _currentStudent == null
+                ? "—" : _currentStudent.AttendanceRate.ToString("F0") + "%";
+
+            using (var valueFont = new Font("Segoe UI", 21f, FontStyle.Bold))
+            {
+                TextRenderer.DrawText(g, centerValue, valueFont,
+                    new Rectangle((int)centerX - 62, (int)centerY - 18, 124, 36),
+                    TextPrimary,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+            }
+
+            // Легенда центрируется как единая группа по реальной ширине подписей.
+            string[] legendLabels = { "Посещаемость", "Задания", "В срок" };
+            using (var legendFont = new Font("Segoe UI", 8.8f, FontStyle.Regular))
+            {
+                int[] labelWidths = new int[legendLabels.Length];
+                int totalWidth = 0;
+                for (int i = 0; i < legendLabels.Length; i++)
+                {
+                    labelWidths[i] = TextRenderer.MeasureText(g, legendLabels[i], legendFont,
+                        Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width;
+                    totalWidth += 10 + 8 + labelWidths[i];
+                    if (i < legendLabels.Length - 1) totalWidth += 16;
+                }
+
+                int x = Math.Max(8, (width - totalWidth) / 2);
+                int legendY = height - 27;
+                for (int i = 0; i < legendLabels.Length; i++)
+                {
+                    using (var markerBrush = new SolidBrush(colors[i]))
+                        g.FillEllipse(markerBrush, x, legendY + 5, 9, 9);
+
+                    x += 18;
+                    TextRenderer.DrawText(g, legendLabels[i], legendFont,
+                        new Rectangle(x, legendY, labelWidths[i] + 3, 20),
+                        TextSecond,
+                        TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                    x += labelWidths[i] + 16;
+                }
+            }
+        }
+
+        private void PnlAcademicBars_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int width = ((Control)sender).ClientSize.Width;
+            int height = ((Control)sender).ClientSize.Height;
+            if (width < 250 || height < 140) return;
+
+            string[] names = { "Посещаемость", "Текущая\nоценка", "Задания", "В срок", "Предыдущая\nоценка" };
+            float[] values = _currentStudent == null
+                ? new float[] { -1f, -1f, -1f, -1f, -1f }
+                : new float[]
+                {
+                    _currentStudent.AttendanceRate,
+                    _currentStudent.CurrentAverageGrade * 10f,
+                    _currentStudent.AssignmentCompletion,
+                    _currentStudent.OnTimeCompletion,
+                    _currentStudent.HasPreviousFinalGrade ? _currentStudent.PreviousGrade * 10f : -1f
+                };
+            Color[] colors = { AccentPurple, AccentBlue, AccentCyan, AccentGreen, Color.FromArgb(111, 121, 255) };
+            float animation = GetChartAnimationEase();
+
+            int left = 44, top = 23, bottom = 54, right = 12;
+            int plotWidth = Math.Max(1, width - left - right);
+            int plotHeight = Math.Max(1, height - top - bottom);
+
+            using (var gridPen = new Pen(Color.FromArgb(38, 60, 99), 1f))
+            using (var axisFont = new Font("Segoe UI", 8.5f))
+            using (var nameFont = new Font("Segoe UI", 8.5f))
+            using (var valueFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            {
+                for (int i = 0; i <= 4; i++)
+                {
+                    int y = top + plotHeight - (int)(plotHeight * i / 4f);
+                    g.DrawLine(gridPen, left, y, left + plotWidth, y);
+                    TextRenderer.DrawText(g, (i * 25).ToString() + "%",
+                        axisFont, new Rectangle(0, y - 9, left - 8, 18),
+                        TextSecond, TextFormatFlags.Right | TextFormatFlags.VerticalCenter |
+                        TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
+                }
+
+                int groupWidth = Math.Max(1, plotWidth / names.Length);
+                int barWidth = Math.Min(48, Math.Max(24, groupWidth / 3));
+                for (int i = 0; i < names.Length; i++)
+                {
+                    int center = left + i * groupWidth + groupWidth / 2;
+                    float value = values[i];
+
+                    if (value >= 0f)
+                    {
+                        int barHeight = (int)(plotHeight *
+                            Math.Max(0f, Math.Min(100f, value)) / 100f * animation);
+
+                        if (barHeight > 0)
+                        {
+                            Rectangle bar = new Rectangle(center - barWidth / 2,
+                                top + plotHeight - barHeight, barWidth, barHeight);
+                            using (var gradient = new LinearGradientBrush(bar,
+                                colors[i], Color.FromArgb(145, colors[i]), LinearGradientMode.Vertical))
+                            using (var path = RoundRect(bar, Math.Min(8, barWidth / 3)))
+                                g.FillPath(gradient, path);
+                        }
+
+                        if (animation > 0.78f)
+                        {
+                            TextRenderer.DrawText(g, value.ToString("F0") + "%",
+                                valueFont, new Rectangle(center - 36,
+                                    top + plotHeight - barHeight - 23, 72, 20),
+                                colors[i], TextFormatFlags.HorizontalCenter |
+                                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                                TextFormatFlags.SingleLine);
+                        }
+                    }
+                    else if (animation > 0.78f)
+                    {
+                        TextRenderer.DrawText(g, "—", valueFont,
+                            new Rectangle(center - 25, top + plotHeight - 22, 50, 20),
+                            TextSecond, TextFormatFlags.HorizontalCenter |
+                            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    }
+
+                    TextRenderer.DrawText(g, names[i], nameFont,
+                        new Rectangle(left + i * groupWidth - 4,
+                            top + plotHeight + 8, groupWidth + 8, 42),
+                        TextSecond, TextFormatFlags.HorizontalCenter |
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                        TextFormatFlags.WordBreak);
+                }
+            }
+        }
+
+        private void PnlActivitySummary_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int width = ((Control)sender).ClientSize.Width;
+            if (width < 180) return;
+
+            bool hasData = _currentStudent != null;
+            float conference = hasData && _currentStudent.Settings.UseConferences
+                ? _currentStudent.Conferences / 5f : -1f;
+            float social = hasData && _currentStudent.Settings.UseSocialActivity
+                ? _currentStudent.SocialActivity / 20f : -1f;
+            DrawDashboardProgressRow(g, "Конференции",
+                conference < 0f ? "не указано" : _currentStudent.Conferences.ToString("F0") + " / 5",
+                conference, AccentPurple, 14, width - 28);
+            DrawDashboardProgressRow(g, "Общественные мероприятия",
+                social < 0f ? "не указано" : _currentStudent.SocialActivity.ToString("F0") + " / 20",
+                social, AccentCyan, 82, width - 28);
+
+            using (var note = new Font("Segoe UI", 8.5f))
+            using (var brush = new SolidBrush(TextSecond))
+                g.DrawString("Дополнительный профиль, не прямые признаки прогноза",
+                    note, brush, new RectangleF(14, 138, width - 24, 16));
+        }
+
+        private void PnlModelSummary_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int width = ((Control)sender).ClientSize.Width;
+            if (width < 180) return;
+
+            using (var titleFont = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+            using (var labelFont = new Font("Segoe UI", 8.5f))
+            using (var valueFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var primary = new SolidBrush(TextPrimary))
+            using (var muted = new SolidBrush(TextSecond))
+            {
+                string algorithm = _currentResult == null ? "Ожидает расчёта" :
+                    GetAlgorithmDisplayName(_currentResult.Algorithm);
+                using (var algorithmBrush = new SolidBrush(AccentPurple))
+                    g.DrawString(algorithm, titleFont, algorithmBrush,
+                        new RectangleF(14, 8, width - 28, 34));
+
+                string[] labels = { "R²", "MAE", "RMSE" };
+                string[] values = _currentResult == null
+                    ? new string[] { "—", "—", "—" }
+                    : new string[]
+                    {
+                        _currentResult.ModelR2.ToString("F3"),
+                        _currentResult.ModelMAE.ToString("F3"),
+                        _currentResult.ModelRMSE.ToString("F3")
+                    };
+                int colWidth = (width - 28) / 3;
+                for (int i = 0; i < 3; i++)
+                {
+                    int x = 14 + i * colWidth;
+                    g.DrawString(labels[i], labelFont, muted,
+                        new RectangleF(x, 78, colWidth, 18));
+                    g.DrawString(values[i], valueFont, primary,
+                        new RectangleF(x, 98, colWidth, 25));
+                }
+                g.DrawString("Метрики относятся к выбранной модели",
+                    labelFont, muted, new RectangleF(14, 135, width - 28, 16));
+            }
+        }
+
+        private void PnlRecommendationSummary_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int width = ((Control)sender).ClientSize.Width;
+            if (width < 180) return;
+
+            int critical = 0, important = 0, suggestions = 0;
+            if (_currentRecs != null)
+            {
+                foreach (var rec in _currentRecs)
+                {
+                    if (rec.Priority == Priority.Critical) critical++;
+                    else if (rec.Priority == Priority.Important) important++;
+                    else suggestions++;
+                }
+            }
+            int total = critical + important + suggestions;
+
+            using (var totalFont = new Font("Segoe UI", 22f, FontStyle.Bold))
+            using (var labelFont = new Font("Segoe UI", 9f))
+            using (var primary = new SolidBrush(TextPrimary))
+            using (var muted = new SolidBrush(TextSecond))
+            using (var criticalBrush = new SolidBrush(Color.FromArgb(244, 91, 112)))
+            using (var importantBrush = new SolidBrush(Color.FromArgb(245, 180, 75)))
+            using (var suggestionBrush = new SolidBrush(AccentCyan))
+            {
+                g.DrawString(total.ToString(), totalFont, primary, 14, 6);
+                g.DrawString("всего", labelFont, muted, 76, 19);
+                int y = 48;
+                DrawRecommendationCount(g, "Критично", critical, criticalBrush, labelFont, primary, 14, y, width - 28);
+                DrawRecommendationCount(g, "Важно", important, importantBrush, labelFont, primary, 14, y + 30, width - 28);
+                DrawRecommendationCount(g, "Советы", suggestions, suggestionBrush, labelFont, primary, 14, y + 60, width - 28);
+                if (_currentRecs == null)
+                    g.DrawString("Рассчитайте прогноз для рекомендаций",
+                        labelFont, muted, new RectangleF(14, 137, width - 28, 16));
+                else if (total == 0)
+                    g.DrawString("Все показатели в порядке",
+                        labelFont, muted, new RectangleF(14, 137, width - 28, 16));
+            }
+        }
+
+        private void DrawDashboardProgressRow(Graphics g, string label, string valueText,
+            float ratio, Color color, int top, int width)
+        {
+            using (var labelFont = new Font("Segoe UI", 8.5f, FontStyle.Bold))
+            using (var valueFont = new Font("Segoe UI", 9f))
+            using (var textBrush = new SolidBrush(TextPrimary))
+            using (var mutedBrush = new SolidBrush(TextSecond))
+            using (var trackBrush = new SolidBrush(Color.FromArgb(27, 46, 82)))
+            using (var barBrush = new SolidBrush(color))
+            using (var rightFormat = new StringFormat { Alignment = StringAlignment.Far })
+            {
+                g.DrawString(label, labelFont, textBrush, new RectangleF(2, top, width * 0.62f, 18));
+                g.DrawString(valueText, valueFont, mutedBrush,
+                    new RectangleF(width * 0.58f, top, width * 0.40f, 18), rightFormat);
+                Rectangle track = new Rectangle(2, top + 25, width - 4, 8);
+                using (var path = RoundRect(track, 4)) g.FillPath(trackBrush, path);
+                if (ratio >= 0f)
+                {
+                    int barWidth = (int)((width - 4) * Math.Max(0f, Math.Min(1f, ratio)) * GetChartAnimationEase());
+                    if (barWidth > 0)
+                    {
+                        Rectangle fill = new Rectangle(2, top + 25, Math.Max(1, barWidth), 8);
+                        using (var path = RoundRect(fill, 4)) g.FillPath(barBrush, path);
+                    }
+                }
+            }
+        }
+
+        private void DrawRecommendationCount(Graphics g, string label, int count,
+            Brush colorBrush, Font font, Brush valueBrush, int x, int y, int width)
+        {
+            g.FillEllipse(colorBrush, x, y + 4, 8, 8);
+            using (var labelBrush = new SolidBrush(TextSecond))
+                g.DrawString(label, font, labelBrush, x + 16, y);
+            using (var rightFormat = new StringFormat { Alignment = StringAlignment.Far })
+                g.DrawString(count.ToString(), font, valueBrush,
+                    new RectangleF(x + width - 32, y, 30, 18), rightFormat);
+        }
+
+        private void PnlStudentChart_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int width = pnlStudentChart.ClientSize.Width;
+            int height = pnlStudentChart.ClientSize.Height;
+            if (width < 180 || height < 130) return;
+
+            int marginLeft = 58, marginTop = 18, marginBottom = 54, marginRight = 18;
+            int chartWidth = Math.Max(1, width - marginLeft - marginRight);
+            int chartHeight = Math.Max(1, height - marginTop - marginBottom);
+
+            using (var emptyFont = new Font("Segoe UI", 10f))
+            using (var smallFont = new Font("Segoe UI", 8.5f))
+            using (var labelFont = new Font("Segoe UI", 7.2f))
+            using (var valueFont = new Font("Segoe UI", 7.2f, FontStyle.Bold))
+            using (var legendFont = new Font("Segoe UI", 9f))
+            using (var gridPen = new Pen(Color.FromArgb(48, TextSecond), 1f))
+            using (var axisPen = new Pen(BorderColor, 1.2f))
+            using (var axisBrush = new SolidBrush(TextSecond))
+            using (var baselineBrush = new SolidBrush(Color.FromArgb(62, AccentBlue)))
+            using (var missingBrush = new SolidBrush(Color.FromArgb(75, TextSecond)))
+            using (var formatCenter = new StringFormat { Alignment = StringAlignment.Center })
+            using (var formatRight = new StringFormat { Alignment = StringAlignment.Far })
+            {
+                if (_currentStudent == null)
+                {
+                    g.DrawString("Нет данных. Сначала выполните расчёт прогноза.",
+                        emptyFont, axisBrush,
+                        new RectangleF(marginLeft, marginTop + chartHeight / 2 - 12,
+                            chartWidth, 28), formatCenter);
+                    return;
+                }
+
+                StudentInput studentInput = _currentStudent;
+                string[] labels = {
+                    "Посещ.", "Тек.балл", "Пред.б.", "Задания", "В срок",
+                    "Конф.", "Общ.деят.", "Сон", "Семья", "Мотив."
+                };
+                float[] student = {
+                    studentInput.AttendanceRate / 100f,
+                    studentInput.CurrentAverageGrade / 10f,
+                    studentInput.HasPreviousFinalGrade ? studentInput.PreviousGrade / 10f : -1f,
+                    studentInput.AssignmentCompletion / 100f,
+                    studentInput.OnTimeCompletion / 100f,
+                    studentInput.Settings.UseConferences ? studentInput.Conferences / 5f : -1f,
+                    studentInput.Settings.UseSocialActivity ? studentInput.SocialActivity / 20f : -1f,
+                    studentInput.Settings.UseSleepHours ? studentInput.SleepHours / 12f : -1f,
+                    studentInput.Settings.UseFamilySupport ? studentInput.FamilySupport / 10f : -1f,
+                    studentInput.Settings.UseMotivation ? studentInput.Motivation / 10f : -1f
+                };
+
+                // Это условные визуальные ориентиры, а не средние значения реальной группы.
+                float[] reference = { 0.85f, 0.65f, 0.55f, 0.75f, 0.70f,
+                                      0.30f, 0.25f, 0.60f, 0.50f, 0.50f };
+                float progress = GetChartAnimationEase();
+                int count = labels.Length;
+                int groupWidth = Math.Max(1, chartWidth / count);
+                int barWidth = Math.Max(7, (int)(groupWidth * 0.23f));
+
+                for (int i = 0; i <= 4; i++)
+                {
+                    int y = marginTop + chartHeight - (int)(chartHeight * i / 4f);
+                    g.DrawLine(gridPen, marginLeft, y, marginLeft + chartWidth, y);
+                    g.DrawString((i * 25).ToString() + "%", smallFont, axisBrush,
+                        new RectangleF(4, y - 8, marginLeft - 12, 16), formatRight);
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    int center = marginLeft + i * groupWidth + groupWidth / 2;
+                    int baselineHeight = (int)(chartHeight * reference[i] * progress);
+                    if (baselineHeight > 0)
+                        g.FillRectangle(baselineBrush, center - barWidth - 3,
+                            marginTop + chartHeight - baselineHeight, barWidth, baselineHeight);
+
+                    if (student[i] < 0f)
+                    {
+                        int missingHeight = Math.Max(2, (int)(20 * progress));
+                        g.FillRectangle(missingBrush, center + 3,
+                            marginTop + chartHeight - missingHeight, barWidth, missingHeight);
+                        if (progress > 0.72f)
+                            g.DrawString("—", smallFont, axisBrush,
+                                new RectangleF(center + 3, marginTop + chartHeight - 37,
+                                    barWidth, 14), formatCenter);
+                    }
+                    else
+                    {
+                        float value = Math.Max(0f, Math.Min(1f, student[i]));
+                        int studentHeight = (int)(chartHeight * value * progress);
+                        Color barColor = value >= reference[i] + 0.05f ? AccentGreen :
+                            value >= reference[i] - 0.05f ? AccentBlue : Color.FromArgb(244, 114, 110);
+
+                        if (studentHeight > 0)
+                        {
+                            Rectangle barRect = new Rectangle(center + 3,
+                                marginTop + chartHeight - studentHeight, barWidth, studentHeight);
+                            using (var barBrush = new LinearGradientBrush(barRect, barColor,
+                                Color.FromArgb(150, barColor), LinearGradientMode.Vertical))
+                                g.FillRectangle(barBrush, barRect);
+                        }
+
+                        if (progress > 0.72f)
+                        {
+                            using (var studentBrush = new SolidBrush(barColor))
+                                g.DrawString((value * 100f).ToString("F0") + "%", valueFont,
+                                    studentBrush,
+                                    new RectangleF(center - 2,
+                                        marginTop + chartHeight - studentHeight - 17,
+                                        barWidth + 10, 15), formatCenter);
+                        }
+                    }
+
+                    g.DrawString(labels[i], labelFont, axisBrush,
+                        new RectangleF(marginLeft + i * groupWidth,
+                            marginTop + chartHeight + 8, groupWidth, 22), formatCenter);
+                }
+
+                g.DrawLine(axisPen, marginLeft, marginTop, marginLeft, marginTop + chartHeight);
+                g.DrawLine(axisPen, marginLeft, marginTop + chartHeight,
+                    marginLeft + chartWidth, marginTop + chartHeight);
+
+                int legendY = marginTop + chartHeight + 34;
+                using (var positiveBrush = new SolidBrush(AccentGreen))
+                using (var neutralBrush = new SolidBrush(AccentBlue))
+                using (var negativeBrush = new SolidBrush(Color.FromArgb(244, 114, 110)))
+                {
+                    g.FillRectangle(positiveBrush, marginLeft, legendY, 12, 9);
+                    g.DrawString("Выше ориентира", legendFont, axisBrush, marginLeft + 17, legendY - 3);
+                    g.FillRectangle(neutralBrush, marginLeft + 140, legendY, 12, 9);
+                    g.DrawString("Рядом", legendFont, axisBrush, marginLeft + 157, legendY - 3);
+                    g.FillRectangle(negativeBrush, marginLeft + 230, legendY, 12, 9);
+                    g.DrawString("Ниже ориентира", legendFont, axisBrush, marginLeft + 247, legendY - 3);
+                    g.FillRectangle(missingBrush, marginLeft + 375, legendY, 12, 9);
+                    g.DrawString("Нет данных", legendFont, axisBrush, marginLeft + 392, legendY - 3);
+                }
+            }
+        }
+
+        private void PnlImportanceChart_Paint(object sender, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            int width = pnlImportanceChart.ClientSize.Width;
+            int height = pnlImportanceChart.ClientSize.Height;
+            if (width < 240 || height < 115) return;
+
+            int marginLeft = 215, marginTop = 12, marginBottom = 44, marginRight = 46;
+            int chartWidth = Math.Max(1, width - marginLeft - marginRight);
+            int chartHeight = Math.Max(1, height - marginTop - marginBottom);
+
+            var features = new (string Name, float Weight, Color Col)[]
+            {
+                ("Текущая средняя оценка", 0.45f, AccentBlue),
+                ("Посещаемость",           0.15f, AccentGreen),
+                ("Выполнение заданий",     0.15f, Color.FromArgb(245, 158, 80)),
+                ("Своевременность",        0.10f, Color.FromArgb(245, 195, 86)),
+                ("Предыдущая оценка",      0.15f, Color.FromArgb(79, 205, 176))
+            };
+
+            float progress = GetChartAnimationEase();
+            int rowHeight = Math.Max(20, Math.Min(34, (chartHeight - 10) / features.Length - 6));
+            const float maxWeight = 0.50f;
+
+            using (var smallFont = new Font("Segoe UI", 8.5f))
+            using (var labelFont = new Font("Segoe UI", 8.5f))
+            using (var valueFont = new Font("Segoe UI", 8f, FontStyle.Bold))
+            using (var noteFont = new Font("Segoe UI", 7.5f, FontStyle.Italic))
+            using (var gridPen = new Pen(Color.FromArgb(48, TextSecond), 1f))
+            using (var textBrush = new SolidBrush(TextSecond))
+            using (var formatRight = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+            using (var formatLeft = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center })
+            using (var formatCenter = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int i = 0; i <= 5; i++)
+                {
+                    int x = marginLeft + (int)(chartWidth * i / 5f);
+                    g.DrawLine(gridPen, x, marginTop, x, marginTop + chartHeight);
+                    g.DrawString((i * 10).ToString() + "%", smallFont, textBrush,
+                        new RectangleF(x - 15, marginTop + chartHeight + 5, 30, 16),
+                        formatCenter);
+                }
+
+                for (int i = 0; i < features.Length; i++)
+                {
+                    var feature = features[i];
+                    int y = marginTop + i * (rowHeight + 7);
+                    int fullWidth = (int)(chartWidth * feature.Weight / maxWeight);
+                    int animatedWidth = (int)(fullWidth * progress);
+
+                    g.DrawString(feature.Name, labelFont, textBrush,
+                        new RectangleF(4, y, marginLeft - 15, rowHeight), formatRight);
+
+                    if (animatedWidth > 0)
+                    {
+                        Rectangle barRect = new Rectangle(marginLeft, y, animatedWidth, rowHeight);
+                        using (var barBrush = new LinearGradientBrush(barRect, feature.Col,
+                            Color.FromArgb(135, feature.Col), LinearGradientMode.Horizontal))
+                            g.FillRectangle(barBrush, barRect);
+                    }
+
+                    if (progress > 0.68f)
+                    {
+                        bool textInside = animatedWidth > 48;
+                        RectangleF valueRect = textInside
+                            ? new RectangleF(marginLeft + animatedWidth - 42, y, 36, rowHeight)
+                            : new RectangleF(marginLeft + animatedWidth + 5, y, 42, rowHeight);
+                        using (var valueBrush = new SolidBrush(textInside ? Color.White : feature.Col))
+                            g.DrawString((feature.Weight * 100f).ToString("F0") + "%",
+                                valueFont, valueBrush, valueRect, textInside ? formatRight : formatLeft);
+                    }
+                }
+
+                string note = "Веса экспертной формулы. Для SDCA и FastForest коэффициенты " +
+                    "обучаются автоматически; это не график ML-важности признаков.";
+                g.DrawString(note, noteFont, textBrush,
+                    new RectangleF(marginLeft, height - 23, chartWidth, 18));
+            }
+        }
+
+        // Панель с двойной буферизацией предотвращает мерцание во время анимации.
+        private sealed class BufferedPanel : Panel
+        {
+            public BufferedPanel()
+            {
+                DoubleBuffered = true;
+                ResizeRedraw = true;
+            }
+        }
+
+        // UI вспомогательные методы
+
+        private Panel MakePage()
+        {
+            return new Panel
+            {
+                Location = new Point(0, 0),
+                Size = pnlContent?.ClientSize ?? new Size(980, 820),
+                Anchor = AnchorStyles.Top | AnchorStyles.Bottom |
+                             AnchorStyles.Left | AnchorStyles.Right,
+                BackColor = BgMain,
+                Visible = false,
+                AutoScroll = true
+            };
+        }
+
+        private Panel MakeCard(Point loc, Size size)
+        {
+            var p = new Panel
+            {
+                Location = loc,
+                Size = size,
+                BackColor = BgCard,
+                Tag = "card"
+            };
+            p.Paint += (s, e) =>
+            {
+                if (p.Width < 2 || p.Height < 2) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var path = RoundRect(new Rectangle(0, 0, p.Width - 1, p.Height - 1), 16))
+                using (var pen = new Pen(BorderColor, 1f))
+                    e.Graphics.DrawPath(pen, path);
+            };
+            return p;
+        }
+
+        private Panel MakePageHeader(string title, string subtitle)
+        {
+            var pnl = new Panel
+            {
+                Location = new Point(0, 0),
+                Size = new Size(pnlContent?.Width ?? 980, 88),
+                BackColor = Color.Transparent,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            };
+            pnl.Controls.Add(new Label
+            {
+                Text = title,
+                Font = new Font("Segoe UI", 19f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                Location = new Point(24, 12),
+                AutoSize = true,
+                BackColor = Color.Transparent
+            });
+            pnl.Controls.Add(new Label
+            {
+                Text = subtitle,
+                Font = new Font("Segoe UI", 8.8f),
+                ForeColor = TextSecond,
+                Location = new Point(26, 48),
+                Size = new Size(Math.Max(300, (pnlContent?.Width ?? 980) - 56), 30),
+                AutoSize = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                TextAlign = ContentAlignment.TopLeft,
+                BackColor = Color.Transparent
+            });
+            pnl.Paint += (sender, args) =>
+            {
+                using (var accent = new LinearGradientBrush(
+                    new Rectangle(24, 82, 118, 2), AccentPurple, AccentBlue,
+                    LinearGradientMode.Horizontal))
+                    args.Graphics.FillRectangle(accent, 24, 82, 118, 2);
+            };
+            return pnl;
+        }
+
+        private Label MakeFieldLabel(string text, int x, int y)
+        {
+            return new Label
+            {
+                Text = text,
+                Location = new Point(x, y + 4),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 9.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+        }
+
+        private Label MakeSectionLabel(string text, int x, int y)
+        {
+            return new Label
+            {
+                Text = text,
+                Location = new Point(x, y),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
+            };
+        }
+
+        private NumericUpDown MakeNUD(decimal min, decimal max,
+            decimal val, int decimals)
+        {
+            return new NumericUpDown
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = val,
+                DecimalPlaces = decimals,
+                Increment = decimals > 0 ? 0.1m : 1,
+                Font = new Font("Segoe UI", 10.5f),
+                Size = new Size(110, 28),
+                BackColor = _isDarkTheme
+                    ? Color.FromArgb(38, 38, 60) : Color.White,
+                ForeColor = TextPrimary
+            };
+        }
+
+        private CheckBox MakeUseCheck(bool defaultVal)
+        {
+            // Стилизованная галочка — рисуем вручную
+            var chk = new CheckBox
+            {
+                Checked = defaultVal,
+                Size = new Size(28, 28),
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand,
+                Appearance = Appearance.Button,
+                FlatStyle = FlatStyle.Flat,
+                Text = defaultVal ? "✓" : "",
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = Color.White
+            };
+            chk.FlatAppearance.BorderSize = 2;
+            chk.FlatAppearance.BorderColor = AccentBlue;
+            chk.FlatAppearance.CheckedBackColor = AccentBlue;
+            chk.FlatAppearance.MouseOverBackColor =
+                Color.FromArgb(60, AccentBlue);
+            chk.FlatAppearance.MouseDownBackColor =
+                Color.FromArgb(120, AccentBlue);
+
+            chk.CheckedChanged += (s, e) =>
+            {
+                chk.Text = chk.Checked ? "✓" : "";
+                chk.BackColor = Color.Transparent;
+                chk.FlatAppearance.CheckedBackColor =
+                    chk.Checked ? AccentBlue : Color.Transparent;
+                chk.FlatAppearance.BorderColor =
+                    chk.Checked ? AccentBlue : TextSecond;
+            };
+            // Начальное состояние
+            if (!defaultVal)
+            {
+                chk.FlatAppearance.CheckedBackColor = Color.Transparent;
+                chk.FlatAppearance.BorderColor = TextSecond;
+            }
+
+            return chk;
+        }
+
+        // Компактная строка для двухколоночной формы ввода.
+        private void AddCompactFieldRow(Panel card, string label,
+            string hint, Control ctrl, CheckBox chk,
+            int labelX, int controlX, int top, int labelWidth)
+        {
+            card.Controls.Add(new Label
+            {
+                Text = label,
+                Location = new Point(labelX, top + 2),
+                Size = new Size(labelWidth, 20),
+                Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent
+            });
+
+            card.Controls.Add(new Label
+            {
+                Text = hint,
+                Location = new Point(labelX, top + 23),
+                Size = new Size(labelWidth, 18),
+                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
+                ForeColor = TextSecond,
+                TextAlign = ContentAlignment.MiddleLeft,
+                BackColor = Color.Transparent
+            });
+
+            ctrl.Location = new Point(controlX, top + 4);
+            card.Controls.Add(ctrl);
+
+            if (chk != null)
+            {
+                chk.Location = new Point(controlX + ctrl.Width + 6, top + 5);
+                card.Controls.Add(chk);
+            }
+        }
+
+        // Строка поля с галочкой 
+        private void AddFieldRow(Panel card, string label,
+            string hint, Control ctrl, CheckBox chk, int top)
+        {
+            // Название поля — крупнее и ярче
+            card.Controls.Add(new Label
+            {
+                Text = label,
+                Location = new Point(20, top + 5),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
+            });
+
+            // Подсказка
+            card.Controls.Add(new Label
+            {
+                Text = hint,
+                Location = new Point(20, top + 26),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8f, FontStyle.Italic),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            });
+
+            ctrl.Location = new Point(card.Width - 175, top + 4);
+            card.Controls.Add(ctrl);
+
+            if (chk != null)
+            {
+                // Только галочка, без текста рядом
+                chk.Location = new Point(card.Width - 48, top + 8);
+                card.Controls.Add(chk);
+            }
+        }
+
+        private Button MakeAccentButton(string text, int x, int y,
+            int w, int h, Color back)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Location = new Point(x, y),
+                Size = new Size(w, h),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                BackColor = back,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
+            };
+            btn.FlatAppearance.BorderSize = 0;
+            btn.FlatAppearance.MouseOverBackColor = ControlPaint.Light(back, 0.12f);
+            btn.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(back, 0.12f);
+            Action updateRegion = () =>
+            {
+                if (btn.Width < 2 || btn.Height < 2) return;
+                using (var path = RoundRect(new Rectangle(0, 0, btn.Width, btn.Height), 9))
+                {
+                    Region previous = btn.Region;
+                    btn.Region = new Region(path);
+                    if (previous != null) previous.Dispose();
+                }
+            };
+            btn.SizeChanged += (sender, args) => updateRegion();
+            updateRegion();
+            return btn;
+        }
+
+        private GraphicsPath RoundRect(Rectangle r, int radius)
+        {
+            var path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, radius * 2, radius * 2, 180, 90);
+            path.AddArc(r.Right - radius * 2, r.Y,
+                radius * 2, radius * 2, 270, 90);
+            path.AddArc(r.Right - radius * 2, r.Bottom - radius * 2,
+                radius * 2, radius * 2, 0, 90);
+            path.AddArc(r.X, r.Bottom - radius * 2,
+                radius * 2, radius * 2, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private void SetStatus(string text)
+        {
+            if (lblStatus != null) lblStatus.Text = text;
+        }
+    }
+}
