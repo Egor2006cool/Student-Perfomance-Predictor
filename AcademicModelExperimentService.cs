@@ -1,7 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.ML;
+using Microsoft.ML.Data;
+using Microsoft.ML.Trainers;
+using Microsoft.ML.Trainers.FastTree;
 using StudentPerformancePredictor.Models;
 
 namespace StudentPerformancePredictor.Services
@@ -48,7 +51,32 @@ namespace StudentPerformancePredictor.Services
         public double MAE { get; set; }
         public double RMSE { get; set; }
         public double R2 { get; set; }
+        public double TrainMAE { get; set; }
+        public double TrainRMSE { get; set; }
+        public double TrainR2 { get; set; }
         public string Notes { get; set; }
+    }
+
+    /// <summary>
+    /// Важность одного признака, рассчитанная методом Permutation Feature Importance (PFI).
+    /// </summary>
+    public sealed class FeatureImportanceItem
+    {
+        public string FeatureKey { get; set; }
+        public string DisplayName { get; set; }
+        public double DeltaR2 { get; set; }
+        public double DeltaMAE { get; set; }
+        public double NormalizedSharePercent { get; set; }
+    }
+
+    /// <summary>
+    /// Коэффициент обученной линейной модели SDCA (для нормализованных признаков).
+    /// </summary>
+    public sealed class LinearModelWeightItem
+    {
+        public string FeatureKey { get; set; }
+        public string DisplayName { get; set; }
+        public float Weight { get; set; }
     }
 
     /// <summary>
@@ -80,6 +108,10 @@ namespace StudentPerformancePredictor.Services
         public int Seed { get; set; }
         public int DataSeed { get; set; }
         public IList<AcademicModelEvaluation> Evaluations { get; set; }
+        public IList<FeatureImportanceItem> LinearFeatureImportance { get; set; }
+        public IList<FeatureImportanceItem> FastForestFeatureImportance { get; set; }
+        public IList<LinearModelWeightItem> LinearModelWeights { get; set; }
+        public float LinearModelBias { get; set; }
         public IList<AcademicPredictionComparison> PredictionComparisons { get; set; }
         public string MethodologyNotice { get; set; }
     }
@@ -158,6 +190,16 @@ namespace StudentPerformancePredictor.Services
             nameof(AcademicObservation.OnTimeCompletionRate),
             nameof(AcademicObservation.PreviousFinalGrade),
             nameof(AcademicObservation.HasPreviousFinalGrade)
+        };
+
+        private static readonly string[] FeatureDisplayNames =
+        {
+            "Посещаемость (%)",
+            "Текущий средний балл",
+            "Выполнение заданий (%)",
+            "Своевременность сдачи (%)",
+            "Предыдущий итоговый балл",
+            "Наличие предыдущей оценки"
         };
 
         private static readonly SyntheticAcademicScenario[] AllScenarios =
@@ -330,87 +372,133 @@ namespace StudentPerformancePredictor.Services
                 throw new InvalidOperationException("Тестовая выборка оказалась пустой.");
             }
 
-            int trainingCount = observations.Count - testRows.Count;
+            List<AcademicObservation> trainRows = _mlContext.Data
+                .CreateEnumerable<AcademicObservation>(split.TrainSet, reuseRowObject: false)
+                .ToList();
 
-            // Линейная регрессия. Преобразования обучаются только на обучающей выборке.
-            IEstimator<ITransformer> linearPipeline = _mlContext.Transforms
+            int trainingCount = trainRows.Count;
+
+            // 1. Линейная регрессия (SDCA): разделяем подготовку признаков и сам предиктор
+            // для расчёта Permutation Feature Importance и извлечения весов.
+            var linearFeaturePipeline = _mlContext.Transforms
                 .Concatenate(FeatureColumnName, FeatureColumnNames)
-                .Append(_mlContext.Transforms.NormalizeMeanVariance(FeatureColumnName))
-                .Append(_mlContext.Regression.Trainers.Sdca(
-                    labelColumnName: LabelColumnName,
-                    featureColumnName: FeatureColumnName,
-                    l2Regularization: _options.LinearL2Regularization,
-                    maximumNumberOfIterations: _options.LinearMaximumNumberOfIterations));
+                .Append(_mlContext.Transforms.NormalizeMeanVariance(FeatureColumnName));
 
-            ITransformer linearModel = linearPipeline.Fit(split.TrainSet);
+            ITransformer linearFeatureTransformer = linearFeaturePipeline.Fit(split.TrainSet);
+            IDataView linearTrainFeatures = linearFeatureTransformer.Transform(split.TrainSet);
+            IDataView linearTestFeatures = linearFeatureTransformer.Transform(split.TestSet);
+
+            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(
+                labelColumnName: LabelColumnName,
+                featureColumnName: FeatureColumnName,
+                l2Regularization: _options.LinearL2Regularization,
+                maximumNumberOfIterations: _options.LinearMaximumNumberOfIterations);
+
+            RegressionPredictionTransformer<LinearRegressionModelParameters> linearPredictor =
+                sdcaTrainer.Fit(linearTrainFeatures);
+
+            ITransformer linearModel = linearFeatureTransformer.Append(linearPredictor);
             _linearPredictionEngine = _mlContext.Model
                 .CreatePredictionEngine<AcademicObservation, AcademicPrediction>(linearModel);
 
-            // FastForest обучается на той же обучающей выборке и с тем же набором признаков.
-            IEstimator<ITransformer> fastForestPipeline = _mlContext.Transforms
-                .Concatenate(FeatureColumnName, FeatureColumnNames)
-                .Append(_mlContext.Regression.Trainers.FastForest(
-                    labelColumnName: LabelColumnName,
-                    featureColumnName: FeatureColumnName,
-                    numberOfTrees: _options.FastForestNumberOfTrees,
-                    numberOfLeaves: _options.FastForestNumberOfLeaves,
-                    minimumExampleCountPerLeaf: _options.FastForestMinimumExampleCountPerLeaf));
+            // 2. FastForest: аналогично разделяем сборку признаков и предиктор.
+            var fastForestFeaturePipeline = _mlContext.Transforms
+                .Concatenate(FeatureColumnName, FeatureColumnNames);
 
-            ITransformer fastForestModel = fastForestPipeline.Fit(split.TrainSet);
+            ITransformer fastForestFeatureTransformer = fastForestFeaturePipeline.Fit(split.TrainSet);
+            IDataView fastForestTrainFeatures = fastForestFeatureTransformer.Transform(split.TrainSet);
+            IDataView fastForestTestFeatures = fastForestFeatureTransformer.Transform(split.TestSet);
+
+            var fastForestTrainer = _mlContext.Regression.Trainers.FastForest(
+                labelColumnName: LabelColumnName,
+                featureColumnName: FeatureColumnName,
+                numberOfTrees: _options.FastForestNumberOfTrees,
+                numberOfLeaves: _options.FastForestNumberOfLeaves,
+                minimumExampleCountPerLeaf: _options.FastForestMinimumExampleCountPerLeaf);
+
+            RegressionPredictionTransformer<FastForestRegressionModelParameters> fastForestPredictor =
+                fastForestTrainer.Fit(fastForestTrainFeatures);
+
+            ITransformer fastForestModel = fastForestFeatureTransformer.Append(fastForestPredictor);
             _fastForestPredictionEngine = _mlContext.Model
                 .CreatePredictionEngine<AcademicObservation, AcademicPrediction>(fastForestModel);
 
+            // 3. Прогнозы на тестовой выборке
             List<AcademicPredictionComparison> comparisons =
                 new List<AcademicPredictionComparison>(testRows.Count);
 
             foreach (AcademicObservation row in testRows)
             {
-                float linearPrediction = ClampGrade(
-                    _linearPredictionEngine.Predict(row).PredictedFinalGrade);
-                float fastForestPrediction = ClampGrade(
-                    _fastForestPredictionEngine.Predict(row).PredictedFinalGrade);
-
                 comparisons.Add(new AcademicPredictionComparison
                 {
                     ActualFinalGrade = row.FinalGrade,
                     WeightedBaselinePrediction = PredictWeightedBaseline(row),
-                    LinearRegressionPrediction = linearPrediction,
-                    FastForestPrediction = fastForestPrediction
+                    LinearRegressionPrediction = ClampGrade(_linearPredictionEngine.Predict(row).PredictedFinalGrade),
+                    FastForestPrediction = ClampGrade(_fastForestPredictionEngine.Predict(row).PredictedFinalGrade)
                 });
             }
 
+            // 4. Прогнозы на обучающей выборке (для контроля переобучения Train vs Test)
+            List<double> trainActual = new List<double>(trainRows.Count);
+            List<double> trainBaselinePred = new List<double>(trainRows.Count);
+            List<double> trainLinearPred = new List<double>(trainRows.Count);
+            List<double> trainForestPred = new List<double>(trainRows.Count);
+
+            foreach (AcademicObservation row in trainRows)
+            {
+                trainActual.Add(row.FinalGrade);
+                trainBaselinePred.Add(PredictWeightedBaseline(row));
+                trainLinearPred.Add(ClampGrade(_linearPredictionEngine.Predict(row).PredictedFinalGrade));
+                trainForestPred.Add(ClampGrade(_fastForestPredictionEngine.Predict(row).PredictedFinalGrade));
+            }
+
             int testCount = comparisons.Count;
-            List<double> actualValues = comparisons
-                .Select(x => (double)x.ActualFinalGrade)
-                .ToList();
+            List<double> testActual = comparisons.Select(x => (double)x.ActualFinalGrade).ToList();
+
+            AcademicModelEvaluation baselineEval = CalculateMetrics(
+                "Взвешенная базовая модель",
+                "Экспертная формула",
+                testActual,
+                comparisons.Select(x => (double)x.WeightedBaselinePrediction).ToList(),
+                trainingCount,
+                testCount,
+                GetBaselineNote(scenario));
+            AttachTrainMetrics(baselineEval, trainActual, trainBaselinePred);
+
+            AcademicModelEvaluation linearEval = CalculateMetrics(
+                "Множественная линейная регрессия (SDCA)",
+                "Машинное обучение — линейная регрессия",
+                testActual,
+                comparisons.Select(x => (double)x.LinearRegressionPrediction).ToList(),
+                trainingCount,
+                testCount,
+                "Коэффициенты оцениваются по обучающей выборке; нормализация признаков обучается только на ней.");
+            AttachTrainMetrics(linearEval, trainActual, trainLinearPred);
+
+            AcademicModelEvaluation forestEval = CalculateMetrics(
+                "FastForest",
+                "Машинное обучение — ансамбль деревьев решений",
+                testActual,
+                comparisons.Select(x => (double)x.FastForestPrediction).ToList(),
+                trainingCount,
+                testCount,
+                "Ансамбль деревьев обучается на той же обучающей выборке. Результат зависит от параметров деревьев и структуры данных.");
+            AttachTrainMetrics(forestEval, trainActual, trainForestPred);
 
             List<AcademicModelEvaluation> evaluations = new List<AcademicModelEvaluation>
             {
-                CalculateMetrics(
-                    "Взвешенная базовая модель",
-                    "Экспертная формула",
-                    actualValues,
-                    comparisons.Select(x => (double)x.WeightedBaselinePrediction).ToList(),
-                    trainingCount,
-                    testCount,
-                    GetBaselineNote(scenario)),
-                CalculateMetrics(
-                    "Множественная линейная регрессия (SDCA)",
-                    "Машинное обучение — линейная регрессия",
-                    actualValues,
-                    comparisons.Select(x => (double)x.LinearRegressionPrediction).ToList(),
-                    trainingCount,
-                    testCount,
-                    "Коэффициенты оцениваются по обучающей выборке; нормализация признаков обучается только на ней."),
-                CalculateMetrics(
-                    "FastForest",
-                    "Машинное обучение — ансамбль деревьев решений",
-                    actualValues,
-                    comparisons.Select(x => (double)x.FastForestPrediction).ToList(),
-                    trainingCount,
-                    testCount,
-                    "Ансамбль деревьев обучается на той же обучающей выборке. Результат зависит от параметров деревьев и структуры данных.")
+                baselineEval,
+                linearEval,
+                forestEval
             };
+
+            // 5. Permutation Feature Importance (PFI) на тестовой выборке
+            IList<FeatureImportanceItem> linearPfi = ComputePermutationImportance(linearPredictor, linearTestFeatures);
+            IList<FeatureImportanceItem> forestPfi = ComputePermutationImportance(fastForestPredictor, fastForestTestFeatures);
+
+            // 6. Веса обученной линейной модели SDCA
+            IList<LinearModelWeightItem> linearWeights = ExtractLinearWeights(linearPredictor.Model);
+            float linearBias = linearPredictor.Model.Bias;
 
             return new AcademicModelExperimentResult
             {
@@ -426,6 +514,10 @@ namespace StudentPerformancePredictor.Services
                 DataSeed = dataSeed,
                 Evaluations = evaluations,
                 PredictionComparisons = comparisons,
+                LinearFeatureImportance = linearPfi,
+                FastForestFeatureImportance = forestPfi,
+                LinearModelWeights = linearWeights,
+                LinearModelBias = linearBias,
                 MethodologyNotice = BuildMethodologyNotice(scenario)
             };
         }
@@ -803,6 +895,82 @@ namespace StudentPerformancePredictor.Services
             }
 
             ValidateScenario(options.Scenario);
+        }
+
+        private static void AttachTrainMetrics(
+            AcademicModelEvaluation eval,
+            IList<double> trainActual,
+            IList<double> trainPredicted)
+        {
+            AcademicModelEvaluation trainEval = CalculateMetrics(
+                eval.ModelName,
+                eval.ModelType,
+                trainActual,
+                trainPredicted,
+                trainActual.Count,
+                trainActual.Count,
+                string.Empty);
+
+            eval.TrainMAE = trainEval.MAE;
+            eval.TrainRMSE = trainEval.RMSE;
+            eval.TrainR2 = trainEval.R2;
+        }
+
+        private IList<FeatureImportanceItem> ComputePermutationImportance<TModelParameters>(
+            ISingleFeaturePredictionTransformer<TModelParameters> predictor,
+            IDataView transformedTestSet)
+            where TModelParameters : class
+        {
+            var pfiMetrics = _mlContext.Regression.PermutationFeatureImportance(
+                predictor,
+                transformedTestSet,
+                labelColumnName: LabelColumnName,
+                permutationCount: 10);
+
+            var items = new List<FeatureImportanceItem>(FeatureColumnNames.Length);
+            double totalDeltaR2 = 0.0;
+
+            for (int i = 0; i < FeatureColumnNames.Length && i < pfiMetrics.Length; i++)
+            {
+                double deltaR2 = Math.Abs(pfiMetrics[i].RSquared.Mean);
+                double deltaMae = Math.Abs(pfiMetrics[i].MeanAbsoluteError.Mean);
+                totalDeltaR2 += deltaR2;
+
+                items.Add(new FeatureImportanceItem
+                {
+                    FeatureKey = FeatureColumnNames[i],
+                    DisplayName = FeatureDisplayNames[i],
+                    DeltaR2 = deltaR2,
+                    DeltaMAE = deltaMae
+                });
+            }
+
+            foreach (FeatureImportanceItem item in items)
+            {
+                item.NormalizedSharePercent = totalDeltaR2 > 1e-9
+                    ? (item.DeltaR2 / totalDeltaR2) * 100.0
+                    : 0.0;
+            }
+
+            return items.OrderByDescending(x => x.DeltaR2).ToList();
+        }
+
+        private static IList<LinearModelWeightItem> ExtractLinearWeights(LinearRegressionModelParameters model)
+        {
+            var weights = model.Weights;
+            var items = new List<LinearModelWeightItem>(FeatureColumnNames.Length);
+
+            for (int i = 0; i < FeatureColumnNames.Length && i < weights.Count; i++)
+            {
+                items.Add(new LinearModelWeightItem
+                {
+                    FeatureKey = FeatureColumnNames[i],
+                    DisplayName = FeatureDisplayNames[i],
+                    Weight = weights[i]
+                });
+            }
+
+            return items.OrderByDescending(x => Math.Abs(x.Weight)).ToList();
         }
     }
 }
