@@ -117,12 +117,13 @@ namespace StudentPerformancePredictor.Services
             double width = page.Width.Point - 76;
 
             string parameters = "Дата: " + result.GeneratedAt.ToString("dd.MM.yyyy HH:mm") +
-                ". Сценарий: нелинейный. Seed: " + string.Join(", ", result.Seeds) +
+                ". Сценарий: нелинейный. DataSeed (генерация данных): " + string.Join(", ", result.Seeds) +
+                ". SplitSeed (разбиение): " + result.SplitSeed +
                 ". Наблюдений: " + result.RecordCount +
                 ". Тестовая доля: " + (result.TestFraction * 100.0).ToString("F0") + "%.";
             DrawParagraph(gfx, parameters, normalFont, new XSolidBrush(Text),
-                new XRect(x, y, width, 34));
-            y += 42;
+                new XRect(x, y, width, 48));
+            y += 56;
 
             string forestParameters = "Зафиксированная FastForest: " + result.FastForestNumberOfTrees +
                 " деревьев, " + result.FastForestNumberOfLeaves + " листьев, минимум " +
@@ -174,7 +175,7 @@ namespace StudentPerformancePredictor.Services
             XFont titleFont = new XFont("arial", 16, XFontStyleEx.Bold);
             XFont smallFont = new XFont("arial", 8, XFontStyleEx.Regular);
 
-            DrawPageHeader(gfx, page, "ГРАФИЧЕСКОЕ СРАВНЕНИЕ НА НОВЫХ SEED", titleFont);
+            DrawPageHeader(gfx, page, "ГРАФИЧЕСКОЕ СРАВНЕНИЕ НА НОВЫХ НАБОРАХ ДАННЫХ", titleFont);
             double x = 34;
             double chartWidth = page.Width.Point - 68;
             double chartHeight = 150;
@@ -211,8 +212,8 @@ namespace StudentPerformancePredictor.Services
             DrawPageHeader(gfx, page, "ПРИЛОЖЕНИЕ. РЕЗУЛЬТАТЫ ОТДЕЛЬНЫХ ПОВТОРОВ", titleFont);
             double x = 32;
             double y = 78;
-            double[] widths = { 92, 250, 82, 75, 82, 82, 78 };
-            string[] headers = { "Seed", "Модель", "Обучение", "Тест", "MAE", "RMSE", "R²" };
+            double[] widths = { 82, 82, 225, 75, 58, 75, 75, 65 };
+            string[] headers = { "DataSeed", "SplitSeed", "Модель", "Обучение", "Тест", "MAE", "RMSE", "R²" };
             y = DrawTableHeader(gfx, x, y, widths, headers, headerFont);
 
             int rowIndex = 0;
@@ -221,6 +222,7 @@ namespace StudentPerformancePredictor.Services
                 string[] cells =
                 {
                     detail.Seed.ToString(),
+                    result.SplitSeed.ToString(),
                     detail.ModelName,
                     detail.TrainingRecordCount.ToString(),
                     detail.TestRecordCount.ToString(),
