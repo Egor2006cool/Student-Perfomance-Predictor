@@ -2735,7 +2735,13 @@ namespace StudentPerformancePredictor
                                     continue;
                                 }
 
-                                int totalClasses = (int)GetCellValue(ws, row, colMap, "classes", 0, 1000);
+                                float totalClassesValue = GetCellValue(ws, row, colMap, "classes", 0, 1000);
+                                if (Math.Abs(totalClassesValue - (float)Math.Round(totalClassesValue)) > 0.0001f)
+                                {
+                                    skipped++;
+                                    continue;
+                                }
+                                int totalClasses = (int)totalClassesValue;
                                 if (totalClasses <= 0)
                                 {
                                     skipped++;
@@ -2760,11 +2766,11 @@ namespace StudentPerformancePredictor
                                     UsePreviousGrade = hasPreviousGrade,
                                     UseAssignmentCompletion = true,
                                     UseOnTimeCompletion = true,
-                                    UseConferences = colMap.ContainsKey("conf"),
-                                    UseSocialActivity = colMap.ContainsKey("social"),
-                                    UseSleepHours = colMap.ContainsKey("sleep"),
-                                    UseFamilySupport = colMap.ContainsKey("family"),
-                                    UseMotivation = colMap.ContainsKey("motiv")
+                                    UseConferences = colMap.ContainsKey("conf") && !ws.Cell(row, colMap["conf"]).IsEmpty(),
+                                    UseSocialActivity = colMap.ContainsKey("social") && !ws.Cell(row, colMap["social"]).IsEmpty(),
+                                    UseSleepHours = colMap.ContainsKey("sleep") && !ws.Cell(row, colMap["sleep"]).IsEmpty(),
+                                    UseFamilySupport = colMap.ContainsKey("family") && !ws.Cell(row, colMap["family"]).IsEmpty(),
+                                    UseMotivation = colMap.ContainsKey("motiv") && !ws.Cell(row, colMap["motiv"]).IsEmpty()
                                 };
 
                                 var input = new StudentInput
@@ -2881,17 +2887,6 @@ namespace StudentPerformancePredictor
     };
             if (ContainsAny(header, prevVariants)) return "prev";
 
-            // Выполнение заданий
-            var assignVariants = new[]
-            {
-        "задания", "задание", "кол-во заданий", "количество заданий",
-        "выполненные задания", "выполнение заданий", "кол выполненных",
-        "количество выполненных заданий", "выполнено заданий",
-        "сдано заданий", "задания %", "задания%", "задан",
-        "assignments", "homework", "выполн задан", "вып задан"
-    };
-            if (ContainsAny(header, assignVariants)) return "assign";
-
             // В срок
             var ontimeVariants = new[]
             {
@@ -2905,6 +2900,17 @@ namespace StudentPerformancePredictor
         "ontime", "on time", "deadline", "вср задан", "в ср задан"
     };
             if (ContainsAny(header, ontimeVariants)) return "ontime";
+
+            // Выполнение заданий
+            var assignVariants = new[]
+            {
+        "задания", "задание", "кол-во заданий", "количество заданий",
+        "выполненные задания", "выполнение заданий", "кол выполненных",
+        "количество выполненных заданий", "выполнено заданий",
+        "сдано заданий", "задания %", "задания%", "задан",
+        "assignments", "homework", "выполн задан", "вып задан"
+    };
+            if (ContainsAny(header, assignVariants)) return "assign";
 
             // Конференции
             var confVariants = new[]
@@ -2997,17 +3003,24 @@ namespace StudentPerformancePredictor
 
         private float ParseCell(ClosedXML.Excel.IXLCell cell, float min, float max)
         {
-            try
-            {
-                string s = cell.GetString().Trim().TrimEnd('%');
-                if (float.TryParse(s.Replace(',', '.'),
-                    System.Globalization.NumberStyles.Any,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out float val))
-                    return Math.Max(min, Math.Min(max, val));
-            }
-            catch { }
-            return min;
+            if (cell == null || cell.IsEmpty())
+                return min;
+
+            string s = cell.GetString().Trim().TrimEnd('%').Trim();
+            float value;
+            bool parsed = float.TryParse(s.Replace(',', '.'),
+                System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out value);
+
+            if (!parsed || float.IsNaN(value) || float.IsInfinity(value))
+                throw new FormatException("Ячейка содержит нечисловое или недопустимое значение.");
+
+            if (value < min || value > max)
+                throw new FormatException("Значение " + value + " должно находиться в диапазоне от " +
+                    min + " до " + max + ".");
+
+            return value;
         }
 
         //  Загрузка шаблона Excel 
