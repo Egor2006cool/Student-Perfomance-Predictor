@@ -52,11 +52,11 @@ namespace StudentPerformancePredictor.Services
 
         public SyntheticAcademicDataOptions()
         {
-            RecordCount = 2500;
-            Seed = 42;
-            MissingPreviousGradeProbability = 0.08;
-            NoiseStandardDeviation = 0.45;
-            Scenario = SyntheticAcademicScenario.WeightedControl;
+            RecordCount = AcademicModelConfiguration.DefaultRecordCount;
+            Seed = AcademicModelConfiguration.DefaultDataSeed;
+            MissingPreviousGradeProbability = AcademicModelConfiguration.MissingPreviousGradeProbability;
+            NoiseStandardDeviation = AcademicModelConfiguration.NoiseStandardDeviation;
+            Scenario = AcademicModelConfiguration.DefaultExperimentScenario;
 
             CurrentAverageGradeWeight = 0.45;
             AttendanceWeight = 0.15;
