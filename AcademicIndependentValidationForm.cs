@@ -56,7 +56,7 @@ namespace StudentPerformancePredictor
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 82f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 105f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 31f));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46f));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             Controls.Add(root);
 
@@ -79,7 +79,7 @@ namespace StudentPerformancePredictor
 
             Label subtitle = new Label
             {
-                Text = "Новые Seed · нелинейный сценарий · одинаковая тестовая выборка для трёх моделей",
+                Text = "5 новых наборов данных (DataSeed) · единый SplitSeed = 42 · нелинейный сценарий",
                 ForeColor = Color.FromArgb(225, 235, 248),
                 Font = new Font("Segoe UI", 9f),
                 Location = new Point(24, 47),
@@ -140,7 +140,7 @@ namespace StudentPerformancePredictor
 
             _statusLabel = new Label
             {
-                Text = "Проверка ещё не запускалась. Будет выполнено 5 повторов, всего 15 оценок моделей.",
+                Text = "Проверка ещё не запускалась. Будут созданы 5 наборов данных; каждая из 3 моделей будет оценена на каждом наборе.",
                 Location = new Point(490, 43),
                 Size = new Size(650, 42),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
@@ -152,7 +152,7 @@ namespace StudentPerformancePredictor
 
             _resultLabel = new Label
             {
-                Text = "Параметры будут зафиксированы: Seed 31415, 27182, 65537, 1000003, 2027; FastForest 200/50; 2500 наблюдений; тест 20%.",
+                Text = "DataSeed (новые данные): 31415, 27182, 65537, 1000003, 2027. SplitSeed (разбиение): 42. FastForest: 200 деревьев / 50 листьев; 2500 наблюдений; тест 20%.",
                 Dock = DockStyle.Fill,
                 Padding = new Padding(18, 6, 8, 0),
                 ForeColor = _muted,
@@ -171,7 +171,7 @@ namespace StudentPerformancePredictor
 
             TabPage summaryPage = new TabPage("Сводная таблица") { BackColor = _background };
             TabPage chartsPage = new TabPage("Графики") { BackColor = _background };
-            TabPage detailsPage = new TabPage("Результаты по Seed") { BackColor = _background };
+            TabPage detailsPage = new TabPage("По наборам данных") { BackColor = _background };
             tabs.TabPages.AddRange(new[] { summaryPage, chartsPage, detailsPage });
 
             BuildSummaryPage(summaryPage);
@@ -183,7 +183,7 @@ namespace StudentPerformancePredictor
         {
             TableLayoutPanel layout = CreateTabLayout();
             layout.Controls.Add(CreateTabNote(
-                "Итоговые показатели по пяти новым Seed. Формат метрик: среднее ± выборочное стандартное отклонение."), 0, 0);
+                "Сводка по пяти новым синтетическим наборам (разные DataSeed). SplitSeed = 42 фиксирован во всех запусках. Метрики: среднее ± выборочное стандартное отклонение."), 0, 0);
 
             _summaryGrid = CreateGrid();
             AddTextColumn(_summaryGrid, "Model", "Модель", 30);
@@ -199,7 +199,7 @@ namespace StudentPerformancePredictor
         {
             TableLayoutPanel layout = CreateTabLayout();
             layout.Controls.Add(CreateTabNote(
-                "Три модели сравниваются в одном нелинейном сценарии. Усики показывают интервал ± одно стандартное отклонение."), 0, 0);
+                "Пять новых наборов задаются разными DataSeed; SplitSeed = 42 остаётся неизменным. Усики показывают ± одно стандартное отклонение."), 0, 0);
 
             TableLayoutPanel chartLayout = new TableLayoutPanel
             {
@@ -227,16 +227,17 @@ namespace StudentPerformancePredictor
         {
             TableLayoutPanel layout = CreateTabLayout();
             layout.Controls.Add(CreateTabNote(
-                "Полные результаты пяти повторов. В каждом Seed все три модели оценены на одной и той же тестовой части выборки."), 0, 0);
+                "DataSeed задаёт новый набор данных; SplitSeed = 42 фиксирует разбиение во всех повторах. Внутри каждого набора все три модели оцениваются на одной тестовой части."), 0, 0);
 
             _detailsGrid = CreateGrid();
-            AddTextColumn(_detailsGrid, "Seed", "Seed", 11);
-            AddTextColumn(_detailsGrid, "Model", "Модель", 31);
-            AddTextColumn(_detailsGrid, "Train", "Обучение", 12);
-            AddTextColumn(_detailsGrid, "Test", "Тест", 10);
-            AddTextColumn(_detailsGrid, "MAE", "MAE", 12);
-            AddTextColumn(_detailsGrid, "RMSE", "RMSE", 12);
-            AddTextColumn(_detailsGrid, "R2", "R²", 12);
+            AddTextColumn(_detailsGrid, "DataSeed", "DataSeed (данные)", 14);
+            AddTextColumn(_detailsGrid, "SplitSeed", "SplitSeed (разбиение)", 14);
+            AddTextColumn(_detailsGrid, "Model", "Модель", 26);
+            AddTextColumn(_detailsGrid, "Train", "Обучение", 11);
+            AddTextColumn(_detailsGrid, "Test", "Тест", 9);
+            AddTextColumn(_detailsGrid, "MAE", "MAE", 10);
+            AddTextColumn(_detailsGrid, "RMSE", "RMSE", 10);
+            AddTextColumn(_detailsGrid, "R2", "R²", 10);
             _detailsGrid.Dock = DockStyle.Fill;
             layout.Controls.Add(_detailsGrid, 0, 1);
             page.Controls.Add(layout);
@@ -337,8 +338,8 @@ namespace StudentPerformancePredictor
             _runButton.Enabled = false;
             _exportButton.Enabled = false;
             _progressBar.Value = 0;
-            _statusLabel.Text = "Подготовка независимых выборок...";
-            _resultLabel.Text = "Выполняются 5 независимых повторов на новых Seed.";
+            _statusLabel.Text = "Подготовка пяти новых наборов данных...";
+            _resultLabel.Text = "Создаются 5 новых наборов данных с разными DataSeed; SplitSeed зафиксирован в 42.";
             _runCancellation = new CancellationTokenSource();
 
             try
@@ -353,9 +354,10 @@ namespace StudentPerformancePredictor
 
                 DisplayResult(_result);
                 _exportButton.Enabled = true;
-                _statusLabel.Text = "Независимая проверка завершена. Обработано Seed: " + _result.Seeds.Count + ".";
+                _statusLabel.Text = "Независимая проверка завершена. Обработано DataSeed: " + _result.Seeds.Count + ".";
                 _resultLabel.Text = "Результаты рассчитаны " + _result.GeneratedAt.ToString("dd.MM.yyyy HH:mm") +
-                    ". Использовано Seed: " + string.Join(", ", _result.Seeds) +
+                    ". DataSeed (новые данные): " + string.Join(", ", _result.Seeds) +
+                    ". SplitSeed (разбиение) = " + _result.SplitSeed +
                     ". FastForest: " + _result.FastForestNumberOfTrees + " деревьев, " +
                     _result.FastForestNumberOfLeaves + " листьев.";
             }
@@ -397,7 +399,8 @@ namespace StudentPerformancePredictor
                 ? 0
                 : (int)Math.Round(progress.CompletedRuns * 100.0 / progress.TotalRuns);
             _progressBar.Value = Math.Max(0, Math.Min(100, percent));
-            _statusLabel.Text = progress.CompletedRuns + " из " + progress.TotalRuns + ": " + progress.Message;
+            _statusLabel.Text = progress.CompletedRuns + " из " + progress.TotalRuns + ": " +
+                (progress.Message ?? string.Empty).Replace("Seed=", "DataSeed=");
         }
 
         private void DisplayResult(AcademicIndependentValidationResult result)
@@ -417,7 +420,8 @@ namespace StudentPerformancePredictor
             foreach (AcademicRobustnessRunDetail detail in result.RunDetails)
             {
                 _detailsGrid.Rows.Add(
-                    detail.Seed,
+                    detail.Seed, // В этой проверке Seed в деталях — это DataSeed.
+                    result.SplitSeed,
                     detail.ModelName,
                     detail.TrainingRecordCount,
                     detail.TestRecordCount,
