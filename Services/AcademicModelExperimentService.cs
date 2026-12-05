@@ -388,11 +388,20 @@ namespace StudentPerformancePredictor.Services
             IDataView linearTrainFeatures = linearFeatureTransformer.Transform(split.TrainSet);
             IDataView linearTestFeatures = linearFeatureTransformer.Transform(split.TestSet);
 
-            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(
-                labelColumnName: LabelColumnName,
-                featureColumnName: FeatureColumnName,
-                l2Regularization: _options.LinearL2Regularization,
-                maximumNumberOfIterations: _options.LinearMaximumNumberOfIterations);
+            // Явно фиксируем порядок обработки и однопоточность SDCA.
+            // Это исключает случайное перемешивание строк и уменьшает
+            // недетерминированность параллельного обучения при повторных экспериментах.
+            SdcaRegressionTrainer.Options sdcaOptions = new SdcaRegressionTrainer.Options
+            {
+                LabelColumnName = LabelColumnName,
+                FeatureColumnName = FeatureColumnName,
+                L2Regularization = _options.LinearL2Regularization,
+                MaximumNumberOfIterations = _options.LinearMaximumNumberOfIterations,
+                Shuffle = false,
+                NumberOfThreads = 1
+            };
+
+            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(sdcaOptions);
 
             RegressionPredictionTransformer<LinearRegressionModelParameters> linearPredictor =
                 sdcaTrainer.Fit(linearTrainFeatures);
