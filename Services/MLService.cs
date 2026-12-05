@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Microsoft.ML;
 using Microsoft.ML.Data;
+using Microsoft.ML.Trainers;
 using StudentPerformancePredictor.Models;
 
 namespace StudentPerformancePredictor.Services
@@ -240,11 +241,18 @@ namespace StudentPerformancePredictor.Services
             ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(split.TrainSet);
             IDataView sdcaTrainFeatures = sdcaFeatureTransformer.Transform(split.TrainSet);
 
-            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(
-                labelColumnName: "Label",
-                featureColumnName: "Features",
-                l2Regularization: 0.01f,
-                maximumNumberOfIterations: 100);
+            // Те же настройки воспроизводимости, что и в экспериментальной проверке.
+            SdcaRegressionTrainer.Options sdcaOptions = new SdcaRegressionTrainer.Options
+            {
+                LabelColumnName = "Label",
+                FeatureColumnName = "Features",
+                L2Regularization = 0.01f,
+                MaximumNumberOfIterations = 100,
+                Shuffle = false,
+                NumberOfThreads = 1
+            };
+
+            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(sdcaOptions);
 
             RegressionPredictionTransformer<LinearRegressionModelParameters> sdcaPredictor =
                 sdcaTrainer.Fit(sdcaTrainFeatures);
