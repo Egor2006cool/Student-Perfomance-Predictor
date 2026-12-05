@@ -10,6 +10,62 @@ using StudentPerformancePredictor.Models;
 namespace StudentPerformancePredictor.Services
 {
     /// <summary>
+    /// Единый источник стандартных настроек генератора и алгоритмов прогнозирования.
+    /// При необходимости эксперименты могут переопределять эти значения через Options.
+    /// </summary>
+    public static class AcademicModelConfiguration
+    {
+        public const int DefaultRecordCount = 2500;
+        public const int DefaultDataSeed = 42;
+        public const int DefaultSplitSeed = 42;
+        public const double DefaultTestFraction = 0.20;
+
+        public const double MissingPreviousGradeProbability = 0.08;
+        public const double NoiseStandardDeviation = 0.45;
+        public const SyntheticAcademicScenario ProductionScenario = SyntheticAcademicScenario.Nonlinear;
+        public const SyntheticAcademicScenario DefaultExperimentScenario = SyntheticAcademicScenario.WeightedControl;
+
+        public const float SdcaL2Regularization = 0.01f;
+        public const int SdcaMaximumNumberOfIterations = 100;
+        public const bool SdcaShuffle = false;
+        public const int SdcaNumberOfThreads = 1;
+
+        public const int FastForestNumberOfTrees = 200;
+        public const int FastForestNumberOfLeaves = 50;
+        public const int FastForestMinimumExampleCountPerLeaf = 5;
+
+        private static readonly string[] FeatureColumns =
+        {
+            nameof(AcademicObservation.AttendanceRate),
+            nameof(AcademicObservation.CurrentAverageGrade),
+            nameof(AcademicObservation.AssignmentCompletionRate),
+            nameof(AcademicObservation.OnTimeCompletionRate),
+            nameof(AcademicObservation.PreviousFinalGrade),
+            nameof(AcademicObservation.HasPreviousFinalGrade)
+        };
+
+        private static readonly string[] FeatureDisplayNames =
+        {
+            "Посещаемость (%)",
+            "Текущий средний балл",
+            "Выполнение заданий (%)",
+            "Своевременность сдачи (%)",
+            "Предыдущий итоговый балл",
+            "Наличие предыдущей оценки"
+        };
+
+        public static string[] GetFeatureColumnNames()
+        {
+            return (string[])FeatureColumns.Clone();
+        }
+
+        public static string[] GetFeatureDisplayNames()
+        {
+            return (string[])FeatureDisplayNames.Clone();
+        }
+    }
+
+    /// <summary>
     /// Параметры контролируемого эксперимента по сравнению методов прогнозирования.
     /// Значения являются настройками эксперимента, а не эмпирически установленными фактами.
     /// </summary>
@@ -27,15 +83,15 @@ namespace StudentPerformancePredictor.Services
 
         public AcademicModelExperimentOptions()
         {
-            RecordCount = 2500;
-            Seed = 42;
-            TestFraction = 0.20;
-            LinearL2Regularization = 0.01f;
-            LinearMaximumNumberOfIterations = 100;
-            FastForestNumberOfTrees = 200;
-            FastForestNumberOfLeaves = 50;
-            FastForestMinimumExampleCountPerLeaf = 5;
-            Scenario = SyntheticAcademicScenario.WeightedControl;
+            RecordCount = AcademicModelConfiguration.DefaultRecordCount;
+            Seed = AcademicModelConfiguration.DefaultSplitSeed;
+            TestFraction = AcademicModelConfiguration.DefaultTestFraction;
+            LinearL2Regularization = AcademicModelConfiguration.SdcaL2Regularization;
+            LinearMaximumNumberOfIterations = AcademicModelConfiguration.SdcaMaximumNumberOfIterations;
+            FastForestNumberOfTrees = AcademicModelConfiguration.FastForestNumberOfTrees;
+            FastForestNumberOfLeaves = AcademicModelConfiguration.FastForestNumberOfLeaves;
+            FastForestMinimumExampleCountPerLeaf = AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf;
+            Scenario = AcademicModelConfiguration.DefaultExperimentScenario;
         }
     }
 
@@ -183,24 +239,10 @@ namespace StudentPerformancePredictor.Services
         private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestPredictionEngine;
 
         private static readonly string[] FeatureColumnNames =
-        {
-            nameof(AcademicObservation.AttendanceRate),
-            nameof(AcademicObservation.CurrentAverageGrade),
-            nameof(AcademicObservation.AssignmentCompletionRate),
-            nameof(AcademicObservation.OnTimeCompletionRate),
-            nameof(AcademicObservation.PreviousFinalGrade),
-            nameof(AcademicObservation.HasPreviousFinalGrade)
-        };
+            AcademicModelConfiguration.GetFeatureColumnNames();
 
         private static readonly string[] FeatureDisplayNames =
-        {
-            "Посещаемость (%)",
-            "Текущий средний балл",
-            "Выполнение заданий (%)",
-            "Своевременность сдачи (%)",
-            "Предыдущий итоговый балл",
-            "Наличие предыдущей оценки"
-        };
+            AcademicModelConfiguration.GetFeatureDisplayNames();
 
         private static readonly SyntheticAcademicScenario[] AllScenarios =
         {
