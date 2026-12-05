@@ -237,4 +237,307 @@ namespace StudentPerformancePredictor.Services
             return bitmap;
         }
     }
+
+    /// <summary>
+    /// Диагностические графики одного контролируемого эксперимента.
+    /// Отображаются прогнозы всех трёх методов на общей тестовой выборке.
+    /// </summary>
+    public static class AcademicModelExperimentChartRenderer
+    {
+        private static readonly string[] ModelNames =
+        {
+            "Экспертная формула",
+            "SDCA",
+            "FastForest"
+        };
+
+        private static readonly Color[] ModelColors =
+        {
+            Color.FromArgb(45, 130, 235),
+            Color.FromArgb(232, 145, 45),
+            Color.FromArgb(35, 175, 125)
+        };
+
+        public static Image RenderActualVsPredicted(
+            IList<AcademicPredictionComparison> comparisons,
+            int width,
+            int height,
+            bool darkTheme)
+        {
+            Bitmap bitmap = new Bitmap(Math.Max(360, width), Math.Max(260, height));
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            {
+                Color background = darkTheme ? Color.FromArgb(13, 25, 55) : Color.White;
+                Color text = darkTheme ? Color.FromArgb(230, 238, 250) : Color.FromArgb(35, 48, 65);
+                Color muted = darkTheme ? Color.FromArgb(157, 174, 202) : Color.FromArgb(95, 108, 126);
+                Color grid = darkTheme ? Color.FromArgb(42, 61, 93) : Color.FromArgb(224, 230, 238);
+                Color axis = darkTheme ? Color.FromArgb(115, 137, 170) : Color.FromArgb(125, 137, 152);
+
+                graphics.Clear(background);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+                using (Font titleFont = new Font("Segoe UI", 13f, FontStyle.Bold))
+                using (Font axisFont = new Font("Segoe UI", 9f, FontStyle.Regular))
+                using (Font tickFont = new Font("Segoe UI", 8f, FontStyle.Regular))
+                using (Font legendFont = new Font("Segoe UI", 8.3f, FontStyle.Regular))
+                using (SolidBrush textBrush = new SolidBrush(text))
+                using (SolidBrush mutedBrush = new SolidBrush(muted))
+                using (Pen gridPen = new Pen(grid, 1f))
+                using (Pen axisPen = new Pen(axis, 1.2f))
+                using (Pen idealPen = new Pen(Color.FromArgb(220, 190, 90), 1.8f))
+                using (StringFormat centered = new StringFormat
+                {
+                    Alignment = StringAlignment.Center,
+                    LineAlignment = StringAlignment.Center
+                })
+                using (StringFormat rightAligned = new StringFormat
+                {
+                    Alignment = StringAlignment.Far,
+                    LineAlignment = StringAlignment.Center
+                })
+                {
+                    graphics.DrawString("Фактическая оценка и прогноз", titleFont,
+                        textBrush, new PointF(14f, 10f));
+
+                    if (comparisons == null || comparisons.Count == 0)
+                    {
+                        graphics.DrawString("Нет результатов для построения графика.",
+                            axisFont, mutedBrush, new PointF(20f, 52f));
+                        return bitmap;
+                    }
+
+                    Rectangle plot = new Rectangle(70, 50, bitmap.Width - 100, bitmap.Height - 125);
+                    for (int tick = 0; tick <= 10; tick += 2)
+                    {
+                        float x = plot.Left + plot.Width * tick / 10f;
+                        float y = plot.Bottom - plot.Height * tick / 10f;
+                        graphics.DrawLine(gridPen, x, plot.Top, x, plot.Bottom);
+                        graphics.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+                        graphics.DrawString(tick.ToString(), tickFont, mutedBrush,
+                            new RectangleF(x - 15f, plot.Bottom + 4f, 30f, 18f), centered);
+                        graphics.DrawString(tick.ToString(), tickFont, mutedBrush,
+                            new RectangleF(28f, y - 9f, 34f, 18f), rightAligned);
+                    }
+
+                    graphics.DrawLine(axisPen, plot.Left, plot.Top, plot.Left, plot.Bottom);
+                    graphics.DrawLine(axisPen, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
+                    idealPen.DashStyle = DashStyle.Dash;
+                    graphics.DrawLine(idealPen, plot.Left, plot.Bottom, plot.Right, plot.Top);
+
+                    DrawPredictionSeries(graphics, plot, comparisons, 0);
+                    DrawPredictionSeries(graphics, plot, comparisons, 1);
+                    DrawPredictionSeries(graphics, plot, comparisons, 2);
+
+                    graphics.DrawString("Фактическая оценка, баллы", axisFont, mutedBrush,
+                        new RectangleF(plot.Left, bitmap.Height - 43f, plot.Width, 20f), centered);
+
+                    GraphicsState state = graphics.Save();
+                    graphics.TranslateTransform(17f, plot.Top + plot.Height / 2f);
+                    graphics.RotateTransform(-90f);
+                    graphics.DrawString("Прогноз, баллы", axisFont, mutedBrush,
+                        new RectangleF(-plot.Height / 2f, -10f, plot.Height, 20f), centered);
+                    graphics.Restore(state);
+
+                    DrawLegend(graphics, bitmap.Width, bitmap.Height, text, legendFont);
+                }
+            }
+
+            return bitmap;
+        }
+
+        public static Image RenderResiduals(
+            IList<AcademicPredictionComparison> comparisons,
+            int width,
+            int height,
+            bool darkTheme)
+        {
+            Bitmap bitmap = new Bitmap(Math.Max(360, width), Math.Max(260, height));
+            using (Graphics graphics = Graphics.FromImage(bitmap))
+            {
+                Color background = darkTheme ? Color.FromArgb(13, 25, 55) : Color.White;
+                Color text = darkTheme ? Color.FromArgb(230, 238, 250) : Color.FromArgb(35, 48, 65);
+                Color muted = darkTheme ? Color.FromArgb(157, 174, 202) : Color.FromArgb(95, 108, 126);
+                Color grid = darkTheme ? Color.FromArgb(42, 61, 93) : Color.FromArgb(224, 230, 238);
+                Color axis = darkTheme ? Color.FromArgb(115, 137, 170) : Color.FromArgb(125, 137, 152);
+
+                graphics.Clear(background);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+                using (Font titleFont = new Font("Segoe UI", 13f, FontStyle.Bold))
+                using (Font axisFont = new Font("Segoe UI", 9f, FontStyle.Regular))
+                using (Font tickFont = new Font("Segoe UI", 8f, FontStyle.Regular))
+                using (Font legendFont = new Font("Segoe UI", 8.3f, FontStyle.Regular))
+                using (SolidBrush textBrush = new SolidBrush(text))
+                using (SolidBrush mutedBrush = new SolidBrush(muted))
+                using (Pen gridPen = new Pen(grid, 1f))
+                using (Pen axisPen = new Pen(axis, 1.2f))
+                using (Pen zeroPen = new Pen(Color.FromArgb(225, 160, 70), 2f))
+                using (StringFormat centered = new StringFormat
+                {
+                    Alignment = StringAlignment.Center,
+                    LineAlignment = StringAlignment.Center
+                })
+                using (StringFormat rightAligned = new StringFormat
+                {
+                    Alignment = StringAlignment.Far,
+                    LineAlignment = StringAlignment.Center
+                })
+                {
+                    graphics.DrawString("Остатки прогноза", titleFont,
+                        textBrush, new PointF(14f, 10f));
+
+                    if (comparisons == null || comparisons.Count == 0)
+                    {
+                        graphics.DrawString("Нет результатов для построения графика.",
+                            axisFont, mutedBrush, new PointF(20f, 52f));
+                        return bitmap;
+                    }
+
+                    double maxAbsResidual = 0.0;
+                    foreach (AcademicPredictionComparison row in comparisons)
+                    {
+                        if (row == null) continue;
+                        maxAbsResidual = Math.Max(maxAbsResidual,
+                            Math.Abs(row.ActualFinalGrade - row.WeightedBaselinePrediction));
+                        maxAbsResidual = Math.Max(maxAbsResidual,
+                            Math.Abs(row.ActualFinalGrade - row.LinearRegressionPrediction));
+                        maxAbsResidual = Math.Max(maxAbsResidual,
+                            Math.Abs(row.ActualFinalGrade - row.FastForestPrediction));
+                    }
+                    maxAbsResidual = Math.Max(0.5, maxAbsResidual * 1.08);
+
+                    Rectangle plot = new Rectangle(76, 50, bitmap.Width - 106, bitmap.Height - 125);
+                    for (int tick = 0; tick <= 10; tick += 2)
+                    {
+                        float x = plot.Left + plot.Width * tick / 10f;
+                        graphics.DrawLine(gridPen, x, plot.Top, x, plot.Bottom);
+                        graphics.DrawString(tick.ToString(), tickFont, mutedBrush,
+                            new RectangleF(x - 15f, plot.Bottom + 4f, 30f, 18f), centered);
+                    }
+
+                    for (int tick = -2; tick <= 2; tick++)
+                    {
+                        double value = maxAbsResidual * tick / 2.0;
+                        float y = plot.Top + (float)((maxAbsResidual - value) /
+                            (2.0 * maxAbsResidual) * plot.Height);
+                        graphics.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+                        graphics.DrawString(value.ToString("F2"), tickFont, mutedBrush,
+                            new RectangleF(22f, y - 9f, 44f, 18f), rightAligned);
+                    }
+
+                    graphics.DrawLine(axisPen, plot.Left, plot.Top, plot.Left, plot.Bottom);
+                    graphics.DrawLine(axisPen, plot.Left, plot.Bottom, plot.Right, plot.Bottom);
+                    float zeroY = plot.Top + plot.Height / 2f;
+                    graphics.DrawLine(zeroPen, plot.Left, zeroY, plot.Right, zeroY);
+
+                    DrawResidualSeries(graphics, plot, comparisons, maxAbsResidual, 0);
+                    DrawResidualSeries(graphics, plot, comparisons, maxAbsResidual, 1);
+                    DrawResidualSeries(graphics, plot, comparisons, maxAbsResidual, 2);
+
+                    graphics.DrawString("Прогноз, баллы", axisFont, mutedBrush,
+                        new RectangleF(plot.Left, bitmap.Height - 43f, plot.Width, 20f), centered);
+
+                    GraphicsState state = graphics.Save();
+                    graphics.TranslateTransform(17f, plot.Top + plot.Height / 2f);
+                    graphics.RotateTransform(-90f);
+                    graphics.DrawString("Остаток: факт − прогноз, баллы", axisFont, mutedBrush,
+                        new RectangleF(-plot.Height / 2f, -10f, plot.Height, 20f), centered);
+                    graphics.Restore(state);
+
+                    DrawLegend(graphics, bitmap.Width, bitmap.Height, text, legendFont);
+                }
+            }
+
+            return bitmap;
+        }
+
+        private static void DrawPredictionSeries(
+            Graphics graphics,
+            Rectangle plot,
+            IList<AcademicPredictionComparison> comparisons,
+            int seriesIndex)
+        {
+            using (SolidBrush brush = new SolidBrush(Color.FromArgb(190, ModelColors[seriesIndex])))
+            {
+                foreach (AcademicPredictionComparison row in comparisons)
+                {
+                    if (row == null) continue;
+                    float actual = row.ActualFinalGrade;
+                    float prediction = GetPrediction(row, seriesIndex);
+                    float x = plot.Left + plot.Width * actual / 10f;
+                    float y = plot.Bottom - plot.Height * prediction / 10f;
+                    graphics.FillEllipse(brush, x - 3.2f, y - 3.2f, 6.4f, 6.4f);
+                }
+            }
+        }
+
+        private static void DrawResidualSeries(
+            Graphics graphics,
+            Rectangle plot,
+            IList<AcademicPredictionComparison> comparisons,
+            double maxAbsResidual,
+            int seriesIndex)
+        {
+            using (SolidBrush brush = new SolidBrush(Color.FromArgb(190, ModelColors[seriesIndex])))
+            {
+                foreach (AcademicPredictionComparison row in comparisons)
+                {
+                    if (row == null) continue;
+                    float prediction = GetPrediction(row, seriesIndex);
+                    double residual = row.ActualFinalGrade - prediction;
+                    float x = plot.Left + plot.Width * prediction / 10f;
+                    float y = plot.Top + (float)((maxAbsResidual - residual) /
+                        (2.0 * maxAbsResidual) * plot.Height);
+                    graphics.FillEllipse(brush, x - 3.2f, y - 3.2f, 6.4f, 6.4f);
+                }
+            }
+        }
+
+        private static float GetPrediction(AcademicPredictionComparison row, int seriesIndex)
+        {
+            switch (seriesIndex)
+            {
+                case 0:
+                    return row.WeightedBaselinePrediction;
+                case 1:
+                    return row.LinearRegressionPrediction;
+                default:
+                    return row.FastForestPrediction;
+            }
+        }
+
+        private static void DrawLegend(
+            Graphics graphics,
+            int width,
+            int height,
+            Color textColor,
+            Font legendFont)
+        {
+            int[] textWidths = new int[ModelNames.Length];
+            int totalWidth = 0;
+            for (int i = 0; i < ModelNames.Length; i++)
+            {
+                textWidths[i] = (int)Math.Ceiling(graphics.MeasureString(ModelNames[i], legendFont).Width);
+                totalWidth += 14 + 7 + textWidths[i];
+                if (i < ModelNames.Length - 1) totalWidth += 22;
+            }
+
+            int x = Math.Max(12, (width - totalWidth) / 2);
+            int y = height - 19;
+            using (SolidBrush textBrush = new SolidBrush(textColor))
+            {
+                for (int i = 0; i < ModelNames.Length; i++)
+                {
+                    using (SolidBrush markerBrush = new SolidBrush(ModelColors[i]))
+                        graphics.FillEllipse(markerBrush, x, y + 4, 9, 9);
+                    x += 15;
+                    graphics.DrawString(ModelNames[i], legendFont, textBrush, new PointF(x, y));
+                    x += textWidths[i] + 22;
+                }
+            }
+        }
+    }
+
 }

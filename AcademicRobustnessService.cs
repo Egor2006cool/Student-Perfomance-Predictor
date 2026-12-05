@@ -23,15 +23,15 @@ namespace StudentPerformancePredictor.Services
 
         public AcademicRobustnessOptions()
         {
-            RecordCount = 2500;
-            DataSeed = 42;
-            TestFraction = 0.20;
-            Seeds = new[] { 42, 123, 456, 789, 2026 };
+            RecordCount = AcademicModelConfiguration.DefaultRecordCount;
+            DataSeed = AcademicModelConfiguration.DefaultDataSeed;
+            TestFraction = AcademicModelConfiguration.DefaultTestFraction;
+            Seeds = new[] { AcademicModelConfiguration.DefaultSplitSeed, 123, 456, 789, 2026 };
             FastForestTreeCounts = new[] { 100, 200, 400 };
             FastForestLeafCounts = new[] { 10, 25, 50 };
-            FastForestMinimumExampleCountPerLeaf = 5;
-            LinearL2Regularization = 0.01f;
-            LinearMaximumNumberOfIterations = 100;
+            FastForestMinimumExampleCountPerLeaf = AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf;
+            LinearL2Regularization = AcademicModelConfiguration.SdcaL2Regularization;
+            LinearMaximumNumberOfIterations = AcademicModelConfiguration.SdcaMaximumNumberOfIterations;
         }
     }
 
@@ -175,7 +175,10 @@ namespace StudentPerformancePredictor.Services
                     cancellationToken.ThrowIfCancellationRequested();
 
                     AcademicModelExperimentResult experiment = RunSingleExperiment(
-                        scenario, splitSeed, 200, 50);
+                        scenario,
+                        splitSeed,
+                        AcademicModelConfiguration.FastForestNumberOfTrees,
+                        AcademicModelConfiguration.FastForestNumberOfLeaves);
 
                     foreach (AcademicModelEvaluation evaluation in experiment.Evaluations)
                     {
@@ -333,7 +336,7 @@ namespace StudentPerformancePredictor.Services
 
             // Варьируем число листьев при фиксированном числе деревьев.
             foreach (int leaves in _options.FastForestLeafCounts)
-                AddUniqueConfiguration(configurations, 200, leaves);
+                AddUniqueConfiguration(configurations,\n                    AcademicModelConfiguration.FastForestNumberOfTrees, leaves);
 
             return configurations;
         }

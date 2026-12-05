@@ -25,15 +25,15 @@ namespace StudentPerformancePredictor.Services
 
         public AcademicIndependentValidationOptions()
         {
-            RecordCount = 2500;
-            TestFraction = 0.20;
+            RecordCount = AcademicModelConfiguration.DefaultRecordCount;
+            TestFraction = AcademicModelConfiguration.DefaultTestFraction;
             Seeds = new[] { 31415, 27182, 65537, 1000003, 2027 };
-            SplitSeed = 42;
-            FastForestNumberOfTrees = 200;
-            FastForestNumberOfLeaves = 50;
-            FastForestMinimumExampleCountPerLeaf = 5;
-            LinearL2Regularization = 0.01f;
-            LinearMaximumNumberOfIterations = 100;
+            SplitSeed = AcademicModelConfiguration.DefaultSplitSeed;
+            FastForestNumberOfTrees = AcademicModelConfiguration.FastForestNumberOfTrees;
+            FastForestNumberOfLeaves = AcademicModelConfiguration.FastForestNumberOfLeaves;
+            FastForestMinimumExampleCountPerLeaf = AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf;
+            LinearL2Regularization = AcademicModelConfiguration.SdcaL2Regularization;
+            LinearMaximumNumberOfIterations = AcademicModelConfiguration.SdcaMaximumNumberOfIterations;
         }
     }
 
@@ -88,7 +88,7 @@ namespace StudentPerformancePredictor.Services
         {
             List<AcademicRobustnessRunDetail> details = new List<AcademicRobustnessRunDetail>();
             string scenarioName = SyntheticAcademicDataGenerator.GetScenarioName(
-                SyntheticAcademicScenario.Nonlinear);
+                AcademicModelConfiguration.ProductionScenario);
 
             for (int i = 0; i < _options.Seeds.Length; i++)
             {
@@ -105,18 +105,18 @@ namespace StudentPerformancePredictor.Services
                     FastForestNumberOfTrees = _options.FastForestNumberOfTrees,
                     FastForestNumberOfLeaves = _options.FastForestNumberOfLeaves,
                     FastForestMinimumExampleCountPerLeaf = _options.FastForestMinimumExampleCountPerLeaf,
-                    Scenario = SyntheticAcademicScenario.Nonlinear
+                    Scenario = AcademicModelConfiguration.ProductionScenario
                 };
 
                 AcademicModelExperimentResult experiment =
                     new AcademicModelExperimentService(experimentOptions)
-                        .Run(SyntheticAcademicScenario.Nonlinear, seed, _options.SplitSeed);
+                        .Run(AcademicModelConfiguration.ProductionScenario, seed, _options.SplitSeed);
 
                 foreach (AcademicModelEvaluation evaluation in experiment.Evaluations)
                 {
                     details.Add(new AcademicRobustnessRunDetail
                     {
-                        Scenario = SyntheticAcademicScenario.Nonlinear,
+                        Scenario = AcademicModelConfiguration.ProductionScenario,
                         ScenarioName = scenarioName,
                         Seed = seed,
                         ModelName = evaluation.ModelName,
@@ -143,7 +143,7 @@ namespace StudentPerformancePredictor.Services
                 .GroupBy(x => x.ModelName)
                 .Select(group => new AcademicRobustnessSummary
                 {
-                    Scenario = SyntheticAcademicScenario.Nonlinear,
+                    Scenario = AcademicModelConfiguration.ProductionScenario,
                     ScenarioName = scenarioName,
                     ScenarioShortName = "Нелинейный",
                     ModelName = group.Key,

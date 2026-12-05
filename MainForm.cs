@@ -102,6 +102,10 @@ namespace StudentPerformancePredictor
         private Label lblScenarioDescription;
         private Label lblExperimentSummary;
         private DataGridView dgvModelEvaluations;
+        private DataGridView dgvFeatureImportance;
+        private DataGridView dgvLinearWeights;
+        private PictureBox picAcademicActualVsPredicted, picAcademicResiduals;
+        private Label lblLinearWeightsNote;
         private RichTextBox rtbExperimentNotice;
 
         // Контролы: оценка точности по фактическим итоговым оценкам
@@ -1581,7 +1585,6 @@ namespace StudentPerformancePredictor
                 "Сравнение алгоритмов в контролируемых сценариях на искусственных данных, а не на реальных студентах."));
 
             var cardRun = MakeCard(new Point(20, 90), new Size(940, 148));
-
             btnRunAcademicExperiment = MakeAccentButton(
                 "▶  Запустить эксперимент", 18, 50, 250, 46, AccentBlue);
             btnRunAcademicExperiment.Click += BtnRunAcademicExperiment_Click;
@@ -1629,8 +1632,7 @@ namespace StudentPerformancePredictor
             pg.Controls.Add(cardRun);
 
             var cardTable = MakeCard(new Point(20, 254), new Size(940, 304));
-            cardTable.Controls.Add(MakeSectionLabel("Результаты сравнения", 18, 14));
-
+            cardTable.Controls.Add(MakeSectionLabel("Результаты сравнения: обучение и тест", 18, 14));
             lblExperimentSummary = new Label
             {
                 Text = "Выберите сценарий и запустите расчёт. Все три метода проверяются на общей тестовой части одной синтетической выборки.",
@@ -1644,80 +1646,104 @@ namespace StudentPerformancePredictor
             };
             cardTable.Controls.Add(lblExperimentSummary);
 
-            dgvModelEvaluations = new DataGridView
-            {
-                Location = new Point(16, 82),
-                Size = new Size(908, 204),
-                ReadOnly = true,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                AllowUserToResizeRows = false,
-                MultiSelect = false,
-                RowHeadersVisible = false,
-                AutoGenerateColumns = false,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-                BorderStyle = BorderStyle.None,
-                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
-                EnableHeadersVisualStyles = false,
-                BackgroundColor = BgCard,
-                GridColor = BorderColor,
-                Font = new Font("Segoe UI", 9f),
-                ForeColor = TextPrimary
-            };
-            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.BackColor = BgSidebar;
-            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
-            dgvModelEvaluations.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            dgvModelEvaluations.ColumnHeadersHeight = 38;
-            dgvModelEvaluations.RowTemplate.Height = 36;
-            dgvModelEvaluations.DefaultCellStyle.BackColor = BgCard;
-            dgvModelEvaluations.DefaultCellStyle.ForeColor = TextPrimary;
-            dgvModelEvaluations.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
-            dgvModelEvaluations.DefaultCellStyle.SelectionForeColor = Color.White;
-            dgvModelEvaluations.AlternatingRowsDefaultCellStyle.BackColor =
-                _isDarkTheme ? Color.FromArgb(33, 33, 52) : Color.FromArgb(248, 250, 255);
-
-            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
-            {
-                Name = "ModelName",
-                HeaderText = "Модель",
-                FillWeight = 175,
-                MinimumWidth = 175
-            });
-            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
-            {
-                Name = "ModelType",
-                HeaderText = "Метод",
-                FillWeight = 190,
-                MinimumWidth = 170
-            });
-            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
-            {
-                Name = "MAE",
-                HeaderText = "MAE",
-                FillWeight = 65,
-                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
-            });
-            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
-            {
-                Name = "RMSE",
-                HeaderText = "RMSE",
-                FillWeight = 65,
-                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
-            });
-            dgvModelEvaluations.Columns.Add(new DataGridViewTextBoxColumn
-            {
-                Name = "R2",
-                HeaderText = "R²",
-                FillWeight = 65,
-                DefaultCellStyle = new DataGridViewCellStyle { Format = "F4", Alignment = DataGridViewContentAlignment.MiddleRight }
-            });
-
+            dgvModelEvaluations = CreateAcademicExperimentGrid(
+                new Point(16, 82), new Size(908, 204));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("ModelName", "Модель", 165, 150));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("ModelType", "Метод", 145, 130));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TrainMAE", "Train MAE", 78, 70, "F4"));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TestMAE", "Test MAE", 78, 70, "F4"));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TrainRMSE", "Train RMSE", 84, 76, "F4"));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TestRMSE", "Test RMSE", 84, 76, "F4"));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TrainR2", "Train R²", 78, 70, "F4"));
+            dgvModelEvaluations.Columns.Add(CreateAcademicExperimentColumn("TestR2", "Test R²", 78, 70, "F4"));
             cardTable.Controls.Add(dgvModelEvaluations);
             pg.Controls.Add(cardTable);
 
-            var cardNotice = MakeCard(new Point(20, 574), new Size(940, 205));
+            var cardCharts = MakeCard(new Point(20, 574), new Size(940, 390));
+            cardCharts.Controls.Add(MakeSectionLabel("Диагностика прогнозов на тестовой выборке", 18, 14));
+            var chartNote = new Label
+            {
+                Text = "Точки соответствуют объектам тестовой выборки. На первом графике диагональ — идеальный прогноз. Остаток = факт − прогноз: положительный означает недооценку, отрицательный — переоценку.",
+                Location = new Point(16, 42),
+                Size = new Size(908, 38),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.2f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            cardCharts.Controls.Add(chartNote);
+
+            picAcademicActualVsPredicted = new PictureBox
+            {
+                Location = new Point(16, 84),
+                Size = new Size(440, 286),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = BgCard,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            picAcademicResiduals = new PictureBox
+            {
+                Location = new Point(468, 84),
+                Size = new Size(456, 286),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = BgCard,
+                BorderStyle = BorderStyle.FixedSingle
+            };
+            cardCharts.Controls.Add(picAcademicActualVsPredicted);
+            cardCharts.Controls.Add(picAcademicResiduals);
+            pg.Controls.Add(cardCharts);
+
+            var cardPfi = MakeCard(new Point(20, 980), new Size(940, 354));
+            cardPfi.Controls.Add(MakeSectionLabel("Permutation Feature Importance (PFI)", 18, 14));
+            var pfiNote = new Label
+            {
+                Text = "PFI рассчитан на тестовой части (10 перестановок на признак). ΔR² = R² после перестановки − исходный R²: отрицательное значение означает снижение R². ΔMAE = MAE после перестановки − исходный MAE: положительное означает рост ошибки. Доля — часть суммы |ΔR²|, а не причинный процент.",
+                Location = new Point(16, 42),
+                Size = new Size(908, 54),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.1f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            cardPfi.Controls.Add(pfiNote);
+
+            dgvFeatureImportance = CreateAcademicExperimentGrid(
+                new Point(16, 102), new Size(908, 238));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("Feature", "Признак", 175, 150));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaDeltaR2", "SDCA ΔR²", 92, 82, "+0.0000;-0.0000;0.0000"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaDeltaMae", "SDCA ΔMAE", 92, 82, "+0.0000;-0.0000;0.0000"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaShare", "SDCA доля %", 88, 78, "F1"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestDeltaR2", "FF ΔR²", 92, 82, "+0.0000;-0.0000;0.0000"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestDeltaMae", "FF ΔMAE", 92, 82, "+0.0000;-0.0000;0.0000"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestShare", "FF доля %", 88, 78, "F1"));
+            cardPfi.Controls.Add(dgvFeatureImportance);
+            pg.Controls.Add(cardPfi);
+
+            var cardWeights = MakeCard(new Point(20, 1350), new Size(940, 290));
+            cardWeights.Controls.Add(MakeSectionLabel("Коэффициенты линейной модели SDCA", 18, 14));
+            lblLinearWeightsNote = new Label
+            {
+                Text = "Коэффициенты будут показаны после запуска эксперимента. Они относятся к нормализованным Mean-Variance признакам.",
+                Location = new Point(16, 42),
+                Size = new Size(908, 48),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.2f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            };
+            cardWeights.Controls.Add(lblLinearWeightsNote);
+
+            dgvLinearWeights = CreateAcademicExperimentGrid(
+                new Point(16, 98), new Size(908, 178));
+            dgvLinearWeights.Columns.Add(CreateAcademicExperimentColumn("Feature", "Признак", 210, 180));
+            dgvLinearWeights.Columns.Add(CreateAcademicExperimentColumn("Weight", "Вес на 1 SD", 100, 90, "+0.0000;-0.0000;0.0000"));
+            cardWeights.Controls.Add(dgvLinearWeights);
+            pg.Controls.Add(cardWeights);
+
+            var cardNotice = MakeCard(new Point(20, 1656), new Size(940, 205));
             cardNotice.Controls.Add(MakeSectionLabel("Методические замечания", 18, 14));
             rtbExperimentNotice = new RichTextBox
             {
@@ -1737,6 +1763,69 @@ namespace StudentPerformancePredictor
             pg.Controls.Add(cardNotice);
 
             return pg;
+        }
+
+        private DataGridView CreateAcademicExperimentGrid(Point location, Size size)
+        {
+            DataGridView grid = new DataGridView
+            {
+                Location = location,
+                Size = size,
+                ReadOnly = true,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                MultiSelect = false,
+                RowHeadersVisible = false,
+                AutoGenerateColumns = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
+                SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                BorderStyle = BorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                EnableHeadersVisualStyles = false,
+                BackgroundColor = BgCard,
+                GridColor = BorderColor,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextPrimary
+            };
+            grid.ColumnHeadersDefaultCellStyle.BackColor = BgSidebar;
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            grid.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            grid.ColumnHeadersHeight = 38;
+            grid.RowTemplate.Height = 30;
+            grid.DefaultCellStyle.BackColor = BgCard;
+            grid.DefaultCellStyle.ForeColor = TextPrimary;
+            grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(41, 98, 163);
+            grid.DefaultCellStyle.SelectionForeColor = Color.White;
+            grid.AlternatingRowsDefaultCellStyle.BackColor =
+                _isDarkTheme ? Color.FromArgb(33, 33, 52) : Color.FromArgb(248, 250, 255);
+            return grid;
+        }
+
+        private static DataGridViewTextBoxColumn CreateAcademicExperimentColumn(
+            string name, string header, float fillWeight, int minimumWidth, string format = null)
+        {
+            DataGridViewTextBoxColumn column = new DataGridViewTextBoxColumn
+            {
+                Name = name,
+                HeaderText = header,
+                FillWeight = fillWeight,
+                MinimumWidth = minimumWidth,
+                SortMode = DataGridViewColumnSortMode.NotSortable
+            };
+
+            if (!string.IsNullOrEmpty(format))
+            {
+                column.DefaultCellStyle = new DataGridViewCellStyle
+                {
+                    Format = format,
+                    Alignment = DataGridViewContentAlignment.MiddleRight
+                };
+            }
+
+            return column;
         }
 
         private void BtnRunRobustness_Click(object sender, EventArgs e)
@@ -1803,8 +1892,11 @@ namespace StudentPerformancePredictor
                     dgvModelEvaluations.Rows.Add(
                         evaluation.ModelName,
                         evaluation.ModelType,
+                        evaluation.TrainMAE,
                         evaluation.MAE,
+                        evaluation.TrainRMSE,
                         evaluation.RMSE,
+                        evaluation.TrainR2,
                         evaluation.R2);
                 }
 
@@ -1813,8 +1905,13 @@ namespace StudentPerformancePredictor
                     " | Наблюдений: " + _lastAcademicExperimentResult.TotalRecordCount +
                     " | Обучение: " + _lastAcademicExperimentResult.TrainingRecordCount +
                     " | Тест: " + _lastAcademicExperimentResult.TestRecordCount +
-                    " | Seed: " + _lastAcademicExperimentResult.Seed +
+                    " | DataSeed: " + _lastAcademicExperimentResult.DataSeed +
+                    " | SplitSeed: " + _lastAcademicExperimentResult.Seed +
                     " | Все методы оценены на общей тестовой выборке.";
+
+                PopulateFeatureImportanceGrid(_lastAcademicExperimentResult);
+                PopulateLinearWeightsGrid(_lastAcademicExperimentResult);
+                RenderAcademicExperimentCharts(_lastAcademicExperimentResult);
 
                 var notes = new List<string>();
                 notes.Add("СЦЕНАРИЙ: " + _lastAcademicExperimentResult.ScenarioName);
@@ -1825,6 +1922,9 @@ namespace StudentPerformancePredictor
                 {
                     notes.Add(evaluation.ModelName + ": " + evaluation.Notes);
                 }
+                notes.Add("СРАВНЕНИЕ TRAIN/TEST: метрики обучения рассчитаны на обучающей части, тестовые метрики — на общей отложенной части. Заметно лучшие результаты на Train могут указывать на переобучение; итоговое сравнение моделей делайте по Test.");
+                notes.Add("PFI: перестановка признака показывает чувствительность обученной модели к этому признаку на тестовой выборке, но не доказывает причинное влияние.");
+                notes.Add("КОЭФФИЦИЕНТЫ SDCA: значения относятся к нормализованным Mean-Variance признакам и описывают условную линейную связь при прочих равных.");
                 notes.Add("ВАЖНОЕ ОГРАНИЧЕНИЕ: " + _lastAcademicExperimentResult.MethodologyNotice);
                 rtbExperimentNotice.Text = string.Join(Environment.NewLine + Environment.NewLine, notes);
 
@@ -1845,6 +1945,116 @@ namespace StudentPerformancePredictor
                 UseWaitCursor = false;
                 btnRunAcademicExperiment.Enabled = true;
             }
+        }
+
+        private void PopulateFeatureImportanceGrid(AcademicModelExperimentResult result)
+        {
+            if (dgvFeatureImportance == null)
+                return;
+
+            dgvFeatureImportance.Rows.Clear();
+            Dictionary<string, FeatureImportanceItem> sdcaItems =
+                new Dictionary<string, FeatureImportanceItem>(StringComparer.Ordinal);
+            Dictionary<string, FeatureImportanceItem> forestItems =
+                new Dictionary<string, FeatureImportanceItem>(StringComparer.Ordinal);
+
+            if (result != null && result.LinearFeatureImportance != null)
+            {
+                foreach (FeatureImportanceItem item in result.LinearFeatureImportance)
+                {
+                    if (item != null && !string.IsNullOrEmpty(item.FeatureKey))
+                        sdcaItems[item.FeatureKey] = item;
+                }
+            }
+
+            if (result != null && result.FastForestFeatureImportance != null)
+            {
+                foreach (FeatureImportanceItem item in result.FastForestFeatureImportance)
+                {
+                    if (item != null && !string.IsNullOrEmpty(item.FeatureKey))
+                        forestItems[item.FeatureKey] = item;
+                }
+            }
+
+            string[] featureKeys = AcademicModelConfiguration.GetFeatureColumnNames();
+            string[] displayNames = AcademicModelConfiguration.GetFeatureDisplayNames();
+            for (int i = 0; i < featureKeys.Length && i < displayNames.Length; i++)
+            {
+                FeatureImportanceItem sdca;
+                FeatureImportanceItem forest;
+                sdcaItems.TryGetValue(featureKeys[i], out sdca);
+                forestItems.TryGetValue(featureKeys[i], out forest);
+
+                dgvFeatureImportance.Rows.Add(
+                    displayNames[i],
+                    sdca == null ? (object)DBNull.Value : sdca.DeltaR2,
+                    sdca == null ? (object)DBNull.Value : sdca.DeltaMAE,
+                    sdca == null ? (object)DBNull.Value : sdca.NormalizedSharePercent,
+                    forest == null ? (object)DBNull.Value : forest.DeltaR2,
+                    forest == null ? (object)DBNull.Value : forest.DeltaMAE,
+                    forest == null ? (object)DBNull.Value : forest.NormalizedSharePercent);
+            }
+        }
+
+        private void PopulateLinearWeightsGrid(AcademicModelExperimentResult result)
+        {
+            if (dgvLinearWeights == null)
+                return;
+
+            dgvLinearWeights.Rows.Clear();
+            if (result != null && result.LinearModelWeights != null)
+            {
+                foreach (LinearModelWeightItem item in result.LinearModelWeights)
+                {
+                    if (item != null)
+                        dgvLinearWeights.Rows.Add(item.DisplayName, item.Weight);
+                }
+            }
+
+            if (lblLinearWeightsNote != null && result != null)
+            {
+                lblLinearWeightsNote.Text =
+                    "Вес показывает изменение прогноза в баллах при увеличении нормализованного признака на 1 стандартное отклонение при прочих равных. Знак + повышает прогноз, знак − снижает. Это не причинный эффект. Смещение (bias) = " +
+                    result.LinearModelBias.ToString("F4") + ".";
+            }
+        }
+
+        private void RenderAcademicExperimentCharts(AcademicModelExperimentResult result)
+        {
+            if (picAcademicActualVsPredicted == null || picAcademicResiduals == null)
+                return;
+
+            if (result == null || result.PredictionComparisons == null ||
+                result.PredictionComparisons.Count == 0)
+            {
+                ReplaceAcademicExperimentImage(picAcademicActualVsPredicted, null);
+                ReplaceAcademicExperimentImage(picAcademicResiduals, null);
+                return;
+            }
+
+            ReplaceAcademicExperimentImage(
+                picAcademicActualVsPredicted,
+                AcademicModelExperimentChartRenderer.RenderActualVsPredicted(
+                    result.PredictionComparisons, 900, 520, _isDarkTheme));
+            ReplaceAcademicExperimentImage(
+                picAcademicResiduals,
+                AcademicModelExperimentChartRenderer.RenderResiduals(
+                    result.PredictionComparisons, 900, 520, _isDarkTheme));
+        }
+
+        private static void ReplaceAcademicExperimentImage(PictureBox pictureBox, Image image)
+        {
+            if (pictureBox == null)
+            {
+                if (image != null)
+                    image.Dispose();
+                return;
+            }
+
+            Image previous = pictureBox.Image;
+            pictureBox.Image = image;
+            if (previous != null && !ReferenceEquals(previous, image))
+                previous.Dispose();
         }
 
         // Навигация и тема
@@ -1933,6 +2143,8 @@ namespace StudentPerformancePredictor
 
             if (lblStatus != null) lblStatus.ForeColor = TextSecond;
             InvalidateDashboardCharts();
+            if (_lastAcademicExperimentResult != null)
+                RenderAcademicExperimentCharts(_lastAcademicExperimentResult);
             pnlGPACard?.Invalidate();
             Invalidate(true);
         }

@@ -114,7 +114,13 @@ namespace StudentPerformancePredictor.Services
     }
 
     /// <summary>
-    /// Важность одного признака, рассчитанная методом Permutation Feature Importance (PFI).
+    /// Изменение метрик после перестановки одного признака на тестовой выборке.
+    /// DeltaR2 = R2 после перестановки минус исходный R2:
+    /// отрицательное значение означает снижение R2.
+    /// DeltaMAE = MAE после перестановки минус исходный MAE:
+    /// положительное значение означает рост ошибки.
+    /// NormalizedSharePercent — доля абсолютного DeltaR2 среди всех признаков,
+    /// а не процент причинного влияния.
     /// </summary>
     public sealed class FeatureImportanceItem
     {
@@ -979,13 +985,16 @@ namespace StudentPerformancePredictor.Services
                 permutationCount: 10);
 
             var items = new List<FeatureImportanceItem>(FeatureColumnNames.Length);
-            double totalDeltaR2 = 0.0;
+            double totalAbsoluteDeltaR2 = 0.0;
 
             for (int i = 0; i < FeatureColumnNames.Length && i < pfiMetrics.Length; i++)
             {
-                double deltaR2 = Math.Abs(pfiMetrics[i].RSquared.Mean);
-                double deltaMae = Math.Abs(pfiMetrics[i].MeanAbsoluteError.Mean);
-                totalDeltaR2 += deltaR2;
+                // Сохраняем знак изменения, чтобы отображать направление эффекта перестановки.
+                // Для R2 отрицательное значение означает снижение качества;
+                // для MAE положительное значение означает увеличение ошибки.
+                double deltaR2 = pfiMetrics[i].RSquared.Mean;
+                double deltaMae = pfiMetrics[i].MeanAbsoluteError.Mean;
+                totalAbsoluteDeltaR2 += Math.Abs(deltaR2);
 
                 items.Add(new FeatureImportanceItem
                 {
@@ -998,12 +1007,12 @@ namespace StudentPerformancePredictor.Services
 
             foreach (FeatureImportanceItem item in items)
             {
-                item.NormalizedSharePercent = totalDeltaR2 > 1e-9
-                    ? (item.DeltaR2 / totalDeltaR2) * 100.0
+                item.NormalizedSharePercent = totalAbsoluteDeltaR2 > 1e-9
+                    ? (Math.Abs(item.DeltaR2) / totalAbsoluteDeltaR2) * 100.0
                     : 0.0;
             }
 
-            return items.OrderByDescending(x => x.DeltaR2).ToList();
+            return items.OrderByDescending(x => Math.Abs(x.DeltaR2)).ToList();
         }
 
         private static IList<LinearModelWeightItem> ExtractLinearWeights(LinearRegressionModelParameters model)
