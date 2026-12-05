@@ -9,8 +9,9 @@ namespace StudentPerformancePredictor.Services
 {
     public class MLService
     {
-        private const int TrainingRecordCount = 2500;
-        private const int DataSeed = 42;
+        private const int TrainingRecordCount = AcademicModelConfiguration.DefaultRecordCount;
+        private const int DataSeed = AcademicModelConfiguration.DefaultDataSeed;
+        private const int SplitSeed = AcademicModelConfiguration.DefaultSplitSeed;
 
         private readonly MLContext _mlContext;
 
@@ -37,7 +38,7 @@ namespace StudentPerformancePredictor.Services
 
         public MLService()
         {
-            _mlContext = new MLContext(seed: DataSeed);
+            _mlContext = new MLContext(seed: SplitSeed);
             TrainModels();
         }
 
@@ -169,9 +170,9 @@ namespace StudentPerformancePredictor.Services
             {
                 RecordCount = TrainingRecordCount,
                 Seed = DataSeed,
-                MissingPreviousGradeProbability = 0.08,
-                NoiseStandardDeviation = 0.45,
-                Scenario = SyntheticAcademicScenario.Nonlinear
+                MissingPreviousGradeProbability = AcademicModelConfiguration.MissingPreviousGradeProbability,
+                NoiseStandardDeviation = AcademicModelConfiguration.NoiseStandardDeviation,
+                Scenario = AcademicModelConfiguration.ProductionScenario
             };
 
             List<AcademicObservation> observations =
@@ -182,20 +183,13 @@ namespace StudentPerformancePredictor.Services
             IDataView dataView = _mlContext.Data.LoadFromEnumerable(observations);
             var split = _mlContext.Data.TrainTestSplit(
                 dataView,
-                testFraction: 0.20,
-                seed: DataSeed);
+                testFraction: AcademicModelConfiguration.DefaultTestFraction,
+                seed: SplitSeed);
 
             // SDCA использует нормализацию Mean-Variance.
             // Параметры преобразования обучаются только на тренировочной части.
             var sdcaFeaturePipeline = _mlContext.Transforms
-                .Concatenate(
-                    "Features",
-                    nameof(AcademicObservation.AttendanceRate),
-                    nameof(AcademicObservation.CurrentAverageGrade),
-                    nameof(AcademicObservation.AssignmentCompletionRate),
-                    nameof(AcademicObservation.OnTimeCompletionRate),
-                    nameof(AcademicObservation.PreviousFinalGrade),
-                    nameof(AcademicObservation.HasPreviousFinalGrade))
+                .Concatenate("Features", AcademicModelConfiguration.GetFeatureColumnNames())
                 .Append(_mlContext.Transforms.NormalizeMeanVariance("Features"));
 
             ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(split.TrainSet);
@@ -206,10 +200,10 @@ namespace StudentPerformancePredictor.Services
             {
                 LabelColumnName = "Label",
                 FeatureColumnName = "Features",
-                L2Regularization = 0.01f,
-                MaximumNumberOfIterations = 100,
-                Shuffle = false,
-                NumberOfThreads = 1
+                L2Regularization = AcademicModelConfiguration.SdcaL2Regularization,
+                MaximumNumberOfIterations = AcademicModelConfiguration.SdcaMaximumNumberOfIterations,
+                Shuffle = AcademicModelConfiguration.SdcaShuffle,
+                NumberOfThreads = AcademicModelConfiguration.SdcaNumberOfThreads
             };
 
             var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(sdcaOptions);
@@ -219,14 +213,7 @@ namespace StudentPerformancePredictor.Services
             _sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
 
             // FastForest обучается на исходных числовых признаках без нормализации.
-            var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate(
-                "Features",
-                nameof(AcademicObservation.AttendanceRate),
-                nameof(AcademicObservation.CurrentAverageGrade),
-                nameof(AcademicObservation.AssignmentCompletionRate),
-                nameof(AcademicObservation.OnTimeCompletionRate),
-                nameof(AcademicObservation.PreviousFinalGrade),
-                nameof(AcademicObservation.HasPreviousFinalGrade));
+            var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate("Features", AcademicModelConfiguration.GetFeatureColumnNames());
 
             ITransformer fastForestFeatureTransformer =
                 fastForestFeaturePipeline.Fit(split.TrainSet);
@@ -236,9 +223,9 @@ namespace StudentPerformancePredictor.Services
             var fastForestTrainer = _mlContext.Regression.Trainers.FastForest(
                 labelColumnName: "Label",
                 featureColumnName: "Features",
-                numberOfTrees: 200,
-                numberOfLeaves: 50,
-                minimumExampleCountPerLeaf: 5);
+                numberOfTrees: AcademicModelConfiguration.FastForestNumberOfTrees,
+                numberOfLeaves: AcademicModelConfiguration.FastForestNumberOfLeaves,
+                minimumExampleCountPerLeaf: AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf);
 
             RegressionPredictionTransformer<FastForestRegressionModelParameters> fastForestPredictor =
                 fastForestTrainer.Fit(fastForestTrainFeatures);
