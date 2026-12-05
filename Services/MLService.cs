@@ -7,33 +7,6 @@ using StudentPerformancePredictor.Models;
 
 namespace StudentPerformancePredictor.Services
 {
-    /// <summary>
-    /// Строка данных, используемая ML.NET для обучения академических моделей.
-    /// Все признаки числовые: это позволяет явно представить отсутствие
-    /// предыдущей оценки отдельным признаком HasPreviousFinalGrade.
-    /// </summary>
-    public class AcademicMLInput
-    {
-        public float AttendanceRate { get; set; }
-        public float CurrentAverageGrade { get; set; }
-        public float AssignmentCompletionRate { get; set; }
-        public float OnTimeCompletionRate { get; set; }
-        public float PreviousFinalGrade { get; set; }
-        public float HasPreviousFinalGrade { get; set; }
-
-        [ColumnName("Label")]
-        public float FinalGrade { get; set; }
-    }
-
-    /// <summary>
-    /// Результат прогноза ML.NET.
-    /// </summary>
-    public class AcademicMLPrediction
-    {
-        [ColumnName("Score")]
-        public float PredictedFinalGrade { get; set; }
-    }
-
     public class MLService
     {
         private const int TrainingRecordCount = 2500;
@@ -44,8 +17,8 @@ namespace StudentPerformancePredictor.Services
         private ITransformer _sdcaModel;
         private ITransformer _fastForestModel;
 
-        private PredictionEngine<AcademicMLInput, AcademicMLPrediction> _sdcaPredictionEngine;
-        private PredictionEngine<AcademicMLInput, AcademicMLPrediction> _fastForestPredictionEngine;
+        private PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaPredictionEngine;
+        private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestPredictionEngine;
 
         private ModelMetrics _expertFormulaMetrics;
         private ModelMetrics _sdcaMetrics;
@@ -138,7 +111,7 @@ namespace StudentPerformancePredictor.Services
 
             ValidateInput(input);
 
-            AcademicMLInput modelInput = CreateModelInput(input);
+            AcademicObservation modelInput = CreateModelInput(input);
 
             float expertPrediction = Clamp(
                 CalculateExpertFormula(input), 0f, 10f);
@@ -204,22 +177,9 @@ namespace StudentPerformancePredictor.Services
             List<AcademicObservation> observations =
                 new SyntheticAcademicDataGenerator(generatorOptions).Generate();
 
-            var generatedData = new List<AcademicMLInput>(observations.Count);
-            foreach (AcademicObservation observation in observations)
-            {
-                generatedData.Add(new AcademicMLInput
-                {
-                    AttendanceRate = observation.AttendanceRate,
-                    CurrentAverageGrade = observation.CurrentAverageGrade,
-                    AssignmentCompletionRate = observation.AssignmentCompletionRate,
-                    OnTimeCompletionRate = observation.OnTimeCompletionRate,
-                    PreviousFinalGrade = observation.PreviousFinalGrade,
-                    HasPreviousFinalGrade = observation.HasPreviousFinalGrade,
-                    FinalGrade = observation.FinalGrade
-                });
-            }
-
-            IDataView dataView = _mlContext.Data.LoadFromEnumerable(generatedData);
+            // Используем ту же модель наблюдения, что и в экспериментальных сервисах.
+            // Это исключает отдельный DTO и ручное копирование признаков.
+            IDataView dataView = _mlContext.Data.LoadFromEnumerable(observations);
             var split = _mlContext.Data.TrainTestSplit(
                 dataView,
                 testFraction: 0.20,
@@ -230,12 +190,12 @@ namespace StudentPerformancePredictor.Services
             var sdcaFeaturePipeline = _mlContext.Transforms
                 .Concatenate(
                     "Features",
-                    nameof(AcademicMLInput.AttendanceRate),
-                    nameof(AcademicMLInput.CurrentAverageGrade),
-                    nameof(AcademicMLInput.AssignmentCompletionRate),
-                    nameof(AcademicMLInput.OnTimeCompletionRate),
-                    nameof(AcademicMLInput.PreviousFinalGrade),
-                    nameof(AcademicMLInput.HasPreviousFinalGrade))
+                    nameof(AcademicObservation.AttendanceRate),
+                    nameof(AcademicObservation.CurrentAverageGrade),
+                    nameof(AcademicObservation.AssignmentCompletionRate),
+                    nameof(AcademicObservation.OnTimeCompletionRate),
+                    nameof(AcademicObservation.PreviousFinalGrade),
+                    nameof(AcademicObservation.HasPreviousFinalGrade))
                 .Append(_mlContext.Transforms.NormalizeMeanVariance("Features"));
 
             ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(split.TrainSet);
@@ -261,12 +221,12 @@ namespace StudentPerformancePredictor.Services
             // FastForest обучается на исходных числовых признаках без нормализации.
             var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate(
                 "Features",
-                nameof(AcademicMLInput.AttendanceRate),
-                nameof(AcademicMLInput.CurrentAverageGrade),
-                nameof(AcademicMLInput.AssignmentCompletionRate),
-                nameof(AcademicMLInput.OnTimeCompletionRate),
-                nameof(AcademicMLInput.PreviousFinalGrade),
-                nameof(AcademicMLInput.HasPreviousFinalGrade));
+                nameof(AcademicObservation.AttendanceRate),
+                nameof(AcademicObservation.CurrentAverageGrade),
+                nameof(AcademicObservation.AssignmentCompletionRate),
+                nameof(AcademicObservation.OnTimeCompletionRate),
+                nameof(AcademicObservation.PreviousFinalGrade),
+                nameof(AcademicObservation.HasPreviousFinalGrade));
 
             ITransformer fastForestFeatureTransformer =
                 fastForestFeaturePipeline.Fit(split.TrainSet);
@@ -285,12 +245,12 @@ namespace StudentPerformancePredictor.Services
             _fastForestModel = fastForestFeatureTransformer.Append(fastForestPredictor);
 
             _sdcaPredictionEngine = _mlContext.Model.CreatePredictionEngine<
-                AcademicMLInput,
-                AcademicMLPrediction>(_sdcaModel);
+                AcademicObservation,
+                AcademicPrediction>(_sdcaModel);
 
             _fastForestPredictionEngine = _mlContext.Model.CreatePredictionEngine<
-                AcademicMLInput,
-                AcademicMLPrediction>(_fastForestModel);
+                AcademicObservation,
+                AcademicPrediction>(_fastForestModel);
 
             // Все три метода оцениваются на одной тестовой выборке.
             // Метрики ML-моделей рассчитываются после ограничения прогноза диапазоном 0..10,
@@ -304,17 +264,17 @@ namespace StudentPerformancePredictor.Services
         }
 
         private ModelMetrics EvaluateRegressionModel(
-            PredictionEngine<AcademicMLInput, AcademicMLPrediction> predictionEngine,
+            PredictionEngine<AcademicObservation, AcademicPrediction> predictionEngine,
             IDataView testSet)
         {
-            IEnumerable<AcademicMLInput> testRows = _mlContext.Data.CreateEnumerable<AcademicMLInput>(
+            IEnumerable<AcademicObservation> testRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
                 testSet,
                 reuseRowObject: false);
 
             var actualValues = new List<float>();
             var predictedValues = new List<float>();
 
-            foreach (AcademicMLInput row in testRows)
+            foreach (AcademicObservation row in testRows)
             {
                 actualValues.Add(row.FinalGrade);
                 float prediction = predictionEngine.Predict(row).PredictedFinalGrade;
@@ -326,14 +286,14 @@ namespace StudentPerformancePredictor.Services
 
         private ModelMetrics EvaluateExpertFormula(IDataView testSet)
         {
-            IEnumerable<AcademicMLInput> testRows = _mlContext.Data.CreateEnumerable<AcademicMLInput>(
+            IEnumerable<AcademicObservation> testRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
                 testSet,
                 reuseRowObject: false);
 
             var actualValues = new List<float>();
             var predictedValues = new List<float>();
 
-            foreach (AcademicMLInput row in testRows)
+            foreach (AcademicObservation row in testRows)
             {
                 actualValues.Add(row.FinalGrade);
                 predictedValues.Add(CalculateExpertFormula(row));
@@ -411,7 +371,7 @@ namespace StudentPerformancePredictor.Services
                 : 0f;
         }
 
-        private static float CalculateExpertFormula(AcademicMLInput input)
+        private static float CalculateExpertFormula(AcademicObservation input)
         {
             float weightedSum =
                 0.45f * (input.CurrentAverageGrade / 10f) +
@@ -432,11 +392,11 @@ namespace StudentPerformancePredictor.Services
                 : 0f;
         }
 
-        private static AcademicMLInput CreateModelInput(StudentInput input)
+        private static AcademicObservation CreateModelInput(StudentInput input)
         {
             bool hasPreviousGrade = input.HasPreviousFinalGrade;
 
-            return new AcademicMLInput
+            return new AcademicObservation
             {
                 AttendanceRate = GetAttendanceRate(input),
                 CurrentAverageGrade = input.CurrentAverageGrade,
