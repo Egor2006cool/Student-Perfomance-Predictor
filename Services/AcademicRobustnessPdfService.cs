@@ -116,14 +116,27 @@ namespace StudentPerformancePredictor.Services
             double y = 76;
             double width = page.Width.Point - 76;
 
+            AcademicRobustnessRunDetail firstRun = result.RunDetails[0];
+            int actualTrainingCount = firstRun.TrainingRecordCount;
+            int actualTestCount = firstRun.TestRecordCount;
+            double actualTestPercentage = result.RecordCount > 0
+                ? actualTestCount * 100.0 / result.RecordCount
+                : 0.0;
+            double actualTrainingPercentage = result.RecordCount > 0
+                ? actualTrainingCount * 100.0 / result.RecordCount
+                : 0.0;
+
             string parameters = "Дата: " + result.GeneratedAt.ToString("dd.MM.yyyy HH:mm") +
                 ". Сценарий: нелинейный. DataSeed (генерация данных): " + string.Join(", ", result.Seeds) +
                 ". SplitSeed (разбиение): " + result.SplitSeed +
-                ". Наблюдений: " + result.RecordCount +
-                ". Тестовая доля: " + (result.TestFraction * 100.0).ToString("F0") + "%.";
+                ". Всего наблюдений: " + result.RecordCount +
+                ". Задано для теста: " + (result.TestFraction * 100.0).ToString("F0") + "%" +
+                ". Фактически: обучение — " + actualTrainingCount + " (" +
+                actualTrainingPercentage.ToString("F2") + "%), тест — " + actualTestCount + " (" +
+                actualTestPercentage.ToString("F2") + "%).";
             DrawParagraph(gfx, parameters, normalFont, new XSolidBrush(Text),
-                new XRect(x, y, width, 48));
-            y += 56;
+                new XRect(x, y, width, 58));
+            y += 66;
 
             string forestParameters = "Зафиксированная FastForest: " + result.FastForestNumberOfTrees +
                 " деревьев, " + result.FastForestNumberOfLeaves + " листьев, минимум " +
