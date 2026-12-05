@@ -37,7 +37,6 @@ namespace StudentPerformancePredictor.Services
     {
         private const int TrainingRecordCount = 2500;
         private const int DataSeed = 42;
-        private const float PreviousGradeMissingProbability = 0.08f;
 
         private readonly MLContext _mlContext;
 
@@ -190,9 +189,34 @@ namespace StudentPerformancePredictor.Services
 
         private void TrainModels()
         {
-            List<AcademicMLInput> generatedData = GenerateSyntheticAcademicData(
-                TrainingRecordCount,
-                DataSeed);
+            // Рабочая модель использует тот же генератор и нелинейный сценарий,
+            // которые применяются в исследовательских экспериментах.
+            SyntheticAcademicDataOptions generatorOptions = new SyntheticAcademicDataOptions
+            {
+                RecordCount = TrainingRecordCount,
+                Seed = DataSeed,
+                MissingPreviousGradeProbability = 0.08,
+                NoiseStandardDeviation = 0.45,
+                Scenario = SyntheticAcademicScenario.Nonlinear
+            };
+
+            List<AcademicObservation> observations =
+                new SyntheticAcademicDataGenerator(generatorOptions).Generate();
+
+            var generatedData = new List<AcademicMLInput>(observations.Count);
+            foreach (AcademicObservation observation in observations)
+            {
+                generatedData.Add(new AcademicMLInput
+                {
+                    AttendanceRate = observation.AttendanceRate,
+                    CurrentAverageGrade = observation.CurrentAverageGrade,
+                    AssignmentCompletionRate = observation.AssignmentCompletionRate,
+                    OnTimeCompletionRate = observation.OnTimeCompletionRate,
+                    PreviousFinalGrade = observation.PreviousFinalGrade,
+                    HasPreviousFinalGrade = observation.HasPreviousFinalGrade,
+                    FinalGrade = observation.FinalGrade
+                });
+            }
 
             IDataView dataView = _mlContext.Data.LoadFromEnumerable(generatedData);
             var split = _mlContext.Data.TrainTestSplit(
@@ -200,9 +224,10 @@ namespace StudentPerformancePredictor.Services
                 testFraction: 0.20,
                 seed: DataSeed);
 
-            // Для всех ML-алгоритмов используется один и тот же набор признаков.
-            // Это необходимо для корректного сравнения результатов.
-            var featurePipeline = _mlContext.Transforms.Concatenate(
+            // SDCA использует нормализацию Mean-Variance.
+            // Параметры преобразования обучаются только на тренировочной части.
+            var sdcaFeaturePipeline = _mlContext.Transforms
+                .Concatenate(
                     "Features",
                     nameof(AcademicMLInput.AttendanceRate),
                     nameof(AcademicMLInput.CurrentAverageGrade),
@@ -210,25 +235,46 @@ namespace StudentPerformancePredictor.Services
                     nameof(AcademicMLInput.OnTimeCompletionRate),
                     nameof(AcademicMLInput.PreviousFinalGrade),
                     nameof(AcademicMLInput.HasPreviousFinalGrade))
-                .Append(_mlContext.Transforms.NormalizeMinMax("Features"));
+                .Append(_mlContext.Transforms.NormalizeMeanVariance("Features"));
 
-            var sdcaPipeline = featurePipeline.Append(
-                _mlContext.Regression.Trainers.Sdca(
-                    labelColumnName: "Label",
-                    featureColumnName: "Features",
-                    l2Regularization: 0.01f,
-                    maximumNumberOfIterations: 100));
+            ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(split.TrainSet);
+            IDataView sdcaTrainFeatures = sdcaFeatureTransformer.Transform(split.TrainSet);
 
-            var fastForestPipeline = featurePipeline.Append(
-                _mlContext.Regression.Trainers.FastForest(
-                    labelColumnName: "Label",
-                    featureColumnName: "Features",
-                    numberOfTrees: 200,
-                    numberOfLeaves: 50,
-                    minimumExampleCountPerLeaf: 5));
+            var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(
+                labelColumnName: "Label",
+                featureColumnName: "Features",
+                l2Regularization: 0.01f,
+                maximumNumberOfIterations: 100);
 
-            _sdcaModel = sdcaPipeline.Fit(split.TrainSet);
-            _fastForestModel = fastForestPipeline.Fit(split.TrainSet);
+            RegressionPredictionTransformer<LinearRegressionModelParameters> sdcaPredictor =
+                sdcaTrainer.Fit(sdcaTrainFeatures);
+            _sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
+
+            // FastForest обучается на исходных числовых признаках без нормализации.
+            var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate(
+                "Features",
+                nameof(AcademicMLInput.AttendanceRate),
+                nameof(AcademicMLInput.CurrentAverageGrade),
+                nameof(AcademicMLInput.AssignmentCompletionRate),
+                nameof(AcademicMLInput.OnTimeCompletionRate),
+                nameof(AcademicMLInput.PreviousFinalGrade),
+                nameof(AcademicMLInput.HasPreviousFinalGrade));
+
+            ITransformer fastForestFeatureTransformer =
+                fastForestFeaturePipeline.Fit(split.TrainSet);
+            IDataView fastForestTrainFeatures =
+                fastForestFeatureTransformer.Transform(split.TrainSet);
+
+            var fastForestTrainer = _mlContext.Regression.Trainers.FastForest(
+                labelColumnName: "Label",
+                featureColumnName: "Features",
+                numberOfTrees: 200,
+                numberOfLeaves: 50,
+                minimumExampleCountPerLeaf: 5);
+
+            RegressionPredictionTransformer<FastForestRegressionModelParameters> fastForestPredictor =
+                fastForestTrainer.Fit(fastForestTrainFeatures);
+            _fastForestModel = fastForestFeatureTransformer.Append(fastForestPredictor);
 
             _sdcaPredictionEngine = _mlContext.Model.CreatePredictionEngine<
                 AcademicMLInput,
@@ -238,30 +284,36 @@ namespace StudentPerformancePredictor.Services
                 AcademicMLInput,
                 AcademicMLPrediction>(_fastForestModel);
 
-            // Метрики всех алгоритмов считаются на одной тестовой выборке.
-            _sdcaMetrics = EvaluateRegressionModel(_sdcaModel, split.TestSet);
-            _fastForestMetrics = EvaluateRegressionModel(_fastForestModel, split.TestSet);
+            // Все три метода оцениваются на одной тестовой выборке.
+            // Метрики ML-моделей рассчитываются после ограничения прогноза диапазоном 0..10,
+            // как и прогноз, возвращаемый пользователю.
+            _sdcaMetrics = EvaluateRegressionModel(_sdcaPredictionEngine, split.TestSet);
+            _fastForestMetrics = EvaluateRegressionModel(_fastForestPredictionEngine, split.TestSet);
             _expertFormulaMetrics = EvaluateExpertFormula(split.TestSet);
 
-            // В StudentInput по умолчанию выбран SDCA.
             ApplyMetrics(_sdcaMetrics);
             LastUsedAlgorithm = PredictionAlgorithm.SDCA;
         }
 
-        private ModelMetrics EvaluateRegressionModel(ITransformer model, IDataView testSet)
+        private ModelMetrics EvaluateRegressionModel(
+            PredictionEngine<AcademicMLInput, AcademicMLPrediction> predictionEngine,
+            IDataView testSet)
         {
-            IDataView predictions = model.Transform(testSet);
-            RegressionMetrics metrics = _mlContext.Regression.Evaluate(
-                predictions,
-                labelColumnName: "Label",
-                scoreColumnName: "Score");
+            IEnumerable<AcademicMLInput> testRows = _mlContext.Data.CreateEnumerable<AcademicMLInput>(
+                testSet,
+                reuseRowObject: false);
 
-            return new ModelMetrics
+            var actualValues = new List<float>();
+            var predictedValues = new List<float>();
+
+            foreach (AcademicMLInput row in testRows)
             {
-                R2 = ToFiniteFloat(metrics.RSquared),
-                MAE = ToFiniteFloat(metrics.MeanAbsoluteError),
-                RMSE = ToFiniteFloat(metrics.RootMeanSquaredError)
-            };
+                actualValues.Add(row.FinalGrade);
+                float prediction = predictionEngine.Predict(row).PredictedFinalGrade;
+                predictedValues.Add(Clamp(prediction, 0f, 10f));
+            }
+
+            return CalculateMetrics(actualValues, predictedValues);
         }
 
         private ModelMetrics EvaluateExpertFormula(IDataView testSet)
@@ -430,98 +482,6 @@ namespace StudentPerformancePredictor.Services
                     propertyName,
                     "Значение должно находиться в диапазоне от " + minimum + " до " + maximum + ".");
             }
-        }
-
-        private static List<AcademicMLInput> GenerateSyntheticAcademicData(int count, int seed)
-        {
-            var random = new Random(seed);
-            var data = new List<AcademicMLInput>(count);
-
-            for (int i = 0; i < count; i++)
-            {
-                // Два скрытых фактора: академическая подготовка и учебная дисциплина.
-                float academicAbility = NextGaussian(random);
-                float studyDiscipline = NextGaussian(random);
-
-                float attendance = Clamp(
-                    78f + 5f * academicAbility + 10f * studyDiscipline + NextGaussian(random) * 9f,
-                    0f, 100f);
-
-                float currentGrade = Clamp(
-                    6f + 1.25f * academicAbility + 0.35f * studyDiscipline + NextGaussian(random) * 0.75f,
-                    0f, 10f);
-
-                float assignmentCompletion = Clamp(
-                    70f + 9f * academicAbility + 8f * studyDiscipline + NextGaussian(random) * 11f,
-                    0f, 100f);
-
-                float onTimeCompletion = Clamp(
-                    66f + 6f * academicAbility + 12f * studyDiscipline + NextGaussian(random) * 12f,
-                    0f, 100f);
-
-                bool hasPreviousGrade = random.NextDouble() >= PreviousGradeMissingProbability;
-                float previousGrade = hasPreviousGrade
-                    ? Clamp(
-                        6f + 1.10f * academicAbility + 0.40f * studyDiscipline + NextGaussian(random),
-                        0f, 10f)
-                    : 0f;
-
-                // Нелинейная зависимость: линейная основа, штрафы, взаимодействие
-                // показателей и небольшой бонус за устойчиво высокие результаты.
-                float linearNumerator =
-                    0.30f * (currentGrade / 10f) +
-                    0.15f * (attendance / 100f) +
-                    0.20f * (assignmentCompletion / 100f) +
-                    0.10f * (onTimeCompletion / 100f);
-
-                float linearWeight = 0.75f;
-
-                if (hasPreviousGrade)
-                {
-                    linearNumerator += 0.25f * (previousGrade / 10f);
-                    linearWeight += 0.25f;
-                }
-
-                float target = (linearNumerator / linearWeight) * 10f;
-
-                float attendancePenalty = 0.025f * Math.Max(0f, 70f - attendance);
-                float assignmentPenalty = 0.025f * Math.Max(0f, 60f - assignmentCompletion);
-                float onTimePenalty = 0.010f * Math.Max(0f, 55f - onTimeCompletion);
-                float interaction = 0.035f * (currentGrade - 5f) *
-                                    (assignmentCompletion / 10f - 5f);
-
-                float bonus = attendance >= 85f &&
-                              assignmentCompletion >= 80f &&
-                              onTimeCompletion >= 75f
-                    ? 0.25f
-                    : 0f;
-
-                target = target - attendancePenalty - assignmentPenalty - onTimePenalty +
-                         interaction + bonus + NextGaussian(random) * 0.45f;
-
-                data.Add(new AcademicMLInput
-                {
-                    AttendanceRate = attendance,
-                    CurrentAverageGrade = currentGrade,
-                    AssignmentCompletionRate = assignmentCompletion,
-                    OnTimeCompletionRate = onTimeCompletion,
-                    PreviousFinalGrade = previousGrade,
-                    HasPreviousFinalGrade = hasPreviousGrade ? 1f : 0f,
-                    FinalGrade = Clamp(target, 0f, 10f)
-                });
-            }
-
-            return data;
-        }
-
-        private static float NextGaussian(Random random)
-        {
-            // Метод Бокса — Мюллера для получения стандартной нормальной величины.
-            double u1 = 1.0 - random.NextDouble();
-            double u2 = 1.0 - random.NextDouble();
-            double standardNormal = Math.Sqrt(-2.0 * Math.Log(u1)) *
-                                    Math.Cos(2.0 * Math.PI * u2);
-            return (float)standardNormal;
         }
 
         private void ApplyMetrics(ModelMetrics metrics)
