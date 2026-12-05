@@ -336,7 +336,8 @@ namespace StudentPerformancePredictor.Services
 
             // Варьируем число листьев при фиксированном числе деревьев.
             foreach (int leaves in _options.FastForestLeafCounts)
-                AddUniqueConfiguration(configurations,\n                    AcademicModelConfiguration.FastForestNumberOfTrees, leaves);
+                AddUniqueConfiguration(configurations,
+                    AcademicModelConfiguration.FastForestNumberOfTrees, leaves);
 
             return configurations;
         }
