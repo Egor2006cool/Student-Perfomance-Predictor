@@ -175,7 +175,7 @@ namespace StudentPerformancePredictor.Services
                     cancellationToken.ThrowIfCancellationRequested();
 
                     AcademicModelExperimentResult experiment = RunSingleExperiment(
-                        scenario, splitSeed, 200, 25);
+                        scenario, splitSeed, 200, 50);
 
                     foreach (AcademicModelEvaluation evaluation in experiment.Evaluations)
                     {
