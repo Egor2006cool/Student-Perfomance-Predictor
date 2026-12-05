@@ -78,7 +78,7 @@ namespace StudentPerformancePredictor
             Label subtitle = new Label
             {
                 Text = "Сценарий: " + SyntheticAcademicDataGenerator.GetScenarioName(_scenario) +
-                    ". Каждая запись один раз используется для проверки и пять раз участвует в обучении.",
+                    ". Каждая запись один раз используется для проверки и четыре раза — для обучения.",
                 ForeColor = Color.FromArgb(225, 235, 248),
                 Font = new Font("Segoe UI", 8.8f),
                 Location = new Point(24, 48),
@@ -143,7 +143,7 @@ namespace StudentPerformancePredictor
 
             _statusLabel = new Label
             {
-                Text = "Проверка ещё не запускалась. Будут обучены 10 моделей: три метода в каждом из пяти циклов.",
+                Text = "Проверка ещё не запускалась. В каждом из пяти циклов будут проверены три метода; SDCA и FastForest обучаются заново.",
                 Location = new Point(390, 42),
                 Size = new Size(680, 30),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
