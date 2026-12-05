@@ -33,7 +33,7 @@ namespace StudentPerformancePredictor.Services
             LinearL2Regularization = 0.01f;
             LinearMaximumNumberOfIterations = 100;
             FastForestNumberOfTrees = 200;
-            FastForestNumberOfLeaves = 25;
+            FastForestNumberOfLeaves = 50;
             FastForestMinimumExampleCountPerLeaf = 5;
             Scenario = SyntheticAcademicScenario.WeightedControl;
         }
