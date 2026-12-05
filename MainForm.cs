@@ -1344,7 +1344,7 @@ namespace StudentPerformancePredictor
             // Сводная карточка: показываем объём реальных наблюдений,
             // но не объявляем лучший алгоритм, поскольку алгоритмы могли
             // оцениваться на разных наборах студентов.
-            var summaryCard = MakeCard(new Point(20, 92), new Size(940, 112));
+            var summaryCard = MakeCard(new Point(20, 92), new Size(940, 148));
             summaryCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             summaryCard.Controls.Add(MakeSectionLabel("Наблюдения с известной итоговой оценкой", 18, 12));
 
@@ -1381,10 +1381,16 @@ namespace StudentPerformancePredictor
                 "↻  Обновить", 790, 42, 130, 38, AccentBlue);
             btnRefreshActual.Click += (sender, args) => RefreshActualEvaluation();
             summaryCard.Controls.Add(btnRefreshActual);
+
+            var btnOpenMonitoring = MakeAccentButton(
+                "Мониторинг ошибок и данных", 585, 92, 335, 34, Color.FromArgb(74, 112, 145));
+            btnOpenMonitoring.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnOpenMonitoring.Click += BtnOpenMonitoring_Click;
+            summaryCard.Controls.Add(btnOpenMonitoring);
             pg.Controls.Add(summaryCard);
 
             // Таблица метрик по каждому алгоритму.
-            var metricsCard = MakeCard(new Point(20, 220), new Size(940, 300));
+            var metricsCard = MakeCard(new Point(20, 258), new Size(940, 300));
             metricsCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             metricsCard.Controls.Add(MakeSectionLabel("Метрики на фактических данных", 18, 14));
 
@@ -1471,7 +1477,7 @@ namespace StudentPerformancePredictor
             metricsCard.Controls.Add(dgvActualEvaluations);
             pg.Controls.Add(metricsCard);
 
-            var noticeCard = MakeCard(new Point(20, 536), new Size(940, 220));
+            var noticeCard = MakeCard(new Point(20, 574), new Size(940, 220));
             noticeCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             noticeCard.Controls.Add(MakeSectionLabel("Как интерпретировать результаты", 18, 14));
 
@@ -1595,6 +1601,12 @@ namespace StudentPerformancePredictor
             btnRunRobustness.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnRunRobustness.Click += BtnRunRobustness_Click;
             cardRun.Controls.Add(btnRunRobustness);
+
+            Button btnCrossValidation = MakeAccentButton(
+                "5-кратная кросс-валидация", 18, 100, 250, 32, AccentGreen);
+            btnCrossValidation.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnCrossValidation.Click += BtnRunCrossValidation_Click;
+            cardRun.Controls.Add(btnCrossValidation);
 
             var lblScenario = MakeFieldLabel("Сценарий формирования итоговой оценки", 290, 14);
             cardRun.Controls.Add(lblScenario);
@@ -1831,6 +1843,18 @@ namespace StudentPerformancePredictor
         private void BtnRunRobustness_Click(object sender, EventArgs e)
         {
             using (var form = new AcademicRobustnessForm())
+                form.ShowDialog(this);
+        }
+
+        private void BtnRunCrossValidation_Click(object sender, EventArgs e)
+        {
+            using (var form = new AcademicCrossValidationForm(GetSelectedExperimentScenario()))
+                form.ShowDialog(this);
+        }
+
+        private void BtnOpenMonitoring_Click(object sender, EventArgs e)
+        {
+            using (var form = new AcademicModelMonitoringForm(_dbService))
                 form.ShowDialog(this);
         }
 

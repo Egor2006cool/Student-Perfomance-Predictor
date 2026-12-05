@@ -219,6 +219,12 @@
     <Compile Include="AcademicIndependentValidationForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="AcademicCrossValidationForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="AcademicModelMonitoringForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="AcademicRobustnessChartRenderer.cs" />
     <Compile Include="AcademicRobustnessForm.cs">
       <SubType>Form</SubType>
@@ -235,6 +241,8 @@
     </Compile>
     <Compile Include="Services\AcademicIndependentValidationChartRenderer.cs" />
     <Compile Include="Services\AcademicIndependentValidationService.cs" />
+    <Compile Include="Services\AcademicCrossValidationService.cs" />
+    <Compile Include="Services\AcademicModelMonitoringService.cs" />
     <Compile Include="Services\AcademicModelExperimentService.cs" />
     <Compile Include="MainForm.cs">
       <SubType>Form</SubType>
