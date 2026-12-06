@@ -64,36 +64,36 @@ namespace StudentPerformancePredictor.Services
         {
             lock (_predictionSync)
             {
-            if (input == null)
-                throw new ArgumentNullException(nameof(input));
-    
+                if (input == null)
+                    throw new ArgumentNullException(nameof(input));
+
                 ValidateInput(input);
-    
+
                 float prediction;
-    
+
                 switch (input.SelectedAlgorithm)
                 {
                     case PredictionAlgorithm.ExpertFormula:
                         prediction = CalculateExpertFormula(input);
                         ApplyMetrics(_expertFormulaMetrics);
                         break;
-    
+
                     case PredictionAlgorithm.SDCA:
                         prediction = _sdcaPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
                         ApplyMetrics(_sdcaMetrics);
                         break;
-    
+
                     case PredictionAlgorithm.FastForest:
                         prediction = _fastForestPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
                         ApplyMetrics(_fastForestMetrics);
                         break;
-    
+
                     default:
                         throw new ArgumentOutOfRangeException(
                             nameof(input.SelectedAlgorithm),
                             "Выбран неизвестный алгоритм прогнозирования.");
                 }
-    
+
                 LastUsedAlgorithm = input.SelectedAlgorithm;
                 return Clamp(prediction, 0f, 10f);
             }
@@ -129,36 +129,36 @@ namespace StudentPerformancePredictor.Services
         {
             lock (_predictionSync)
             {
-            if (input == null)
-                throw new ArgumentNullException(nameof(input));
-    
+                if (input == null)
+                    throw new ArgumentNullException(nameof(input));
+
                 ValidateInput(input);
-    
+
                 AcademicObservation modelInput = CreateModelInput(input);
-    
+
                 float expertPrediction = Clamp(
                     CalculateExpertFormula(input), 0f, 10f);
-    
+
                 float sdcaPrediction = Clamp(
                     _sdcaPredictionEngine.Predict(modelInput).PredictedFinalGrade,
                     0f, 10f);
-    
+
                 float fastForestPrediction = Clamp(
                     _fastForestPredictionEngine.Predict(modelInput).PredictedFinalGrade,
                     0f, 10f);
-    
+
                 return new PairedPredictionSet
                 {
                     ExpertFormula = CreatePredictionResult(
                         expertPrediction,
                         _expertFormulaMetrics,
                         PredictionAlgorithm.ExpertFormula),
-    
+
                     Sdca = CreatePredictionResult(
                         sdcaPrediction,
                         _sdcaMetrics,
                         PredictionAlgorithm.SDCA),
-    
+
                     FastForest = CreatePredictionResult(
                         fastForestPrediction,
                         _fastForestMetrics,
