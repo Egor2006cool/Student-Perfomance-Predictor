@@ -2533,10 +2533,10 @@ namespace StudentPerformancePredictor
                 dgvStudents.Rows.Add(
                     rowNum--,           // порядковый номер
                     r.StudentName, r.CreatedAt,
-                    $"{r.PredictedGPA:F1}",
-                    r.HasActualFinalGrade ? $"{r.ActualFinalGrade:F1}" : "—",
+                    $"{r.PredictedGPA:F2}",
+                    r.HasActualFinalGrade ? $"{r.ActualFinalGrade:F2}" : "—",
                     r.HasActualFinalGrade
-                        ? $"{r.ActualFinalGrade - r.PredictedGPA:+0.0;-0.0;0.0}"
+                        ? $"{r.ActualFinalGrade - r.PredictedGPA:+0.00;-0.00;0.00}"
                         : "—",
                     GetAlgorithmDisplayName(r.Algorithm),
                     $"{r.Absences:F0}",
@@ -2630,7 +2630,7 @@ namespace StudentPerformancePredictor
                         float error = updated.ActualFinalGrade - updated.PredictedGPA;
                         SetStatus(
                             "✅ Фактическая оценка сохранена. Отклонение: " +
-                            error.ToString("+0.0;-0.0;0.0") + " балла.");
+                            error.ToString("+0.00;-0.00;0.00") + " балла.");
                     }
                     else
                     {
