@@ -467,6 +467,267 @@ namespace StudentPerformancePredictor.Services
             document.Save(filePath);
         }
 
+        /// <summary>
+        /// Полный отчёт по контролируемому эксперименту: метрики, тестовые прогнозы,
+        /// PFI, gain FastForest, SHAP и коэффициенты SDCA.
+        /// </summary>
+        public void ExportAcademicExperimentToExcel(
+            AcademicModelExperimentResult result,
+            string filePath)
+        {
+            if (result == null)
+                throw new ArgumentNullException("result");
+            if (string.IsNullOrWhiteSpace(filePath))
+                throw new ArgumentException("Не указан путь для сохранения отчёта.", "filePath");
+
+            using (var workbook = new XLWorkbook())
+            {
+                // 1. Метрики моделей.
+                var metrics = workbook.Worksheets.Add("Метрики моделей");
+                PrepareExperimentWorksheet(metrics, "МЕТРИКИ МОДЕЛЕЙ");
+                WriteExperimentHeader(metrics, 3, new[]
+                {
+                    "Модель", "Тип", "Train MAE", "Test MAE", "Train RMSE",
+                    "Test RMSE", "Train R²", "Test R²", "Обучающих записей", "Тестовых записей"
+                });
+
+                int row = 4;
+                foreach (AcademicModelEvaluation item in result.Evaluations ?? new List<AcademicModelEvaluation>())
+                {
+                    metrics.Cell(row, 1).Value = item.ModelName;
+                    metrics.Cell(row, 2).Value = item.ModelType;
+                    metrics.Cell(row, 3).Value = item.TrainMAE;
+                    metrics.Cell(row, 4).Value = item.MAE;
+                    metrics.Cell(row, 5).Value = item.TrainRMSE;
+                    metrics.Cell(row, 6).Value = item.RMSE;
+                    metrics.Cell(row, 7).Value = item.TrainR2;
+                    metrics.Cell(row, 8).Value = item.R2;
+                    metrics.Cell(row, 9).Value = item.TrainingRecordCount;
+                    metrics.Cell(row, 10).Value = item.TestRecordCount;
+                    row++;
+                }
+                FormatExperimentTable(metrics, 3, row - 1, 10);
+
+                // 2. Прогнозы на одной тестовой выборке и ошибки каждого метода.
+                var predictions = workbook.Worksheets.Add("Прогнозы теста");
+                PrepareExperimentWorksheet(predictions, "ПРОГНОЗЫ НА ТЕСТОВОЙ ВЫБОРКЕ");
+                WriteExperimentHeader(predictions, 3, new[]
+                {
+                    "№", "Фактическая оценка", "Экспертная формула", "Ошибка экспертной формулы",
+                    "SDCA", "Ошибка SDCA", "FastForest", "Ошибка FastForest"
+                });
+
+                row = 4;
+                int index = 1;
+                foreach (AcademicPredictionComparison item in result.PredictionComparisons ??
+                    new List<AcademicPredictionComparison>())
+                {
+                    predictions.Cell(row, 1).Value = index++;
+                    predictions.Cell(row, 2).Value = item.ActualFinalGrade;
+                    predictions.Cell(row, 3).Value = item.WeightedBaselinePrediction;
+                    predictions.Cell(row, 4).Value = item.ActualFinalGrade - item.WeightedBaselinePrediction;
+                    predictions.Cell(row, 5).Value = item.LinearRegressionPrediction;
+                    predictions.Cell(row, 6).Value = item.ActualFinalGrade - item.LinearRegressionPrediction;
+                    predictions.Cell(row, 7).Value = item.FastForestPrediction;
+                    predictions.Cell(row, 8).Value = item.ActualFinalGrade - item.FastForestPrediction;
+                    row++;
+                }
+                FormatExperimentTable(predictions, 3, row - 1, 8);
+
+                // 3. Gain деревьев и PFI.
+                var importance = workbook.Worksheets.Add("Важность PFI и gain");
+                PrepareExperimentWorksheet(importance, "ВСТРОЕННАЯ ВАЖНОСТЬ FASTFOREST И PFI");
+                WriteExperimentHeader(importance, 3, new[]
+                {
+                    "Признак", "FastForest gain", "Доля gain, %",
+                    "SDCA ΔR²", "SDCA ΔMAE", "SDCA доля, %",
+                    "FastForest ΔR²", "FastForest ΔMAE", "FastForest доля, %"
+                });
+
+                var gainByFeature = (result.FastForestSplitGainImportance ??
+                    new List<FastForestSplitGainItem>())
+                    .Where(x => x != null)
+                    .ToDictionary(x => x.FeatureKey, StringComparer.Ordinal);
+                var linearPfiByFeature = (result.LinearFeatureImportance ??
+                    new List<FeatureImportanceItem>())
+                    .Where(x => x != null)
+                    .ToDictionary(x => x.FeatureKey, StringComparer.Ordinal);
+                var forestPfiByFeature = (result.FastForestFeatureImportance ??
+                    new List<FeatureImportanceItem>())
+                    .Where(x => x != null)
+                    .ToDictionary(x => x.FeatureKey, StringComparer.Ordinal);
+
+                string[] featureKeys = AcademicModelConfiguration.GetFeatureColumnNames();
+                string[] featureNames = AcademicModelConfiguration.GetFeatureDisplayNames();
+                row = 4;
+
+                for (int i = 0; i < featureKeys.Length && i < featureNames.Length; i++)
+                {
+                    FastForestSplitGainItem gain;
+                    FeatureImportanceItem linearPfi;
+                    FeatureImportanceItem forestPfi;
+                    gainByFeature.TryGetValue(featureKeys[i], out gain);
+                    linearPfiByFeature.TryGetValue(featureKeys[i], out linearPfi);
+                    forestPfiByFeature.TryGetValue(featureKeys[i], out forestPfi);
+
+                    importance.Cell(row, 1).Value = featureNames[i];
+                    importance.Cell(row, 2).Value = gain == null ? 0.0 : gain.SplitGain;
+                    importance.Cell(row, 3).Value = gain == null ? 0.0 : gain.SharePercent;
+                    importance.Cell(row, 4).Value = linearPfi == null ? 0.0 : linearPfi.DeltaR2;
+                    importance.Cell(row, 5).Value = linearPfi == null ? 0.0 : linearPfi.DeltaMAE;
+                    importance.Cell(row, 6).Value = linearPfi == null ? 0.0 : linearPfi.NormalizedSharePercent;
+                    importance.Cell(row, 7).Value = forestPfi == null ? 0.0 : forestPfi.DeltaR2;
+                    importance.Cell(row, 8).Value = forestPfi == null ? 0.0 : forestPfi.DeltaMAE;
+                    importance.Cell(row, 9).Value = forestPfi == null ? 0.0 : forestPfi.NormalizedSharePercent;
+                    row++;
+                }
+                FormatExperimentTable(importance, 3, row - 1, 9);
+                importance.Cell(row + 1, 1).Value =
+                    "Gain — накопленный выигрыш разбиений регрессионных деревьев; PFI — изменение метрик после перестановки признака. Показатели не доказывают причинное влияние.";
+                importance.Range(row + 1, 1, row + 2, 9).Merge();
+                importance.Range(row + 1, 1, row + 2, 9).Style.Alignment.WrapText = true;
+                importance.Row(row + 1).Height = 34;
+
+                // 4. SHAP: глобальная важность и среднее направление вклада.
+                var shap = workbook.Worksheets.Add("SHAP");
+                PrepareExperimentWorksheet(shap, "SHAP — ГЛОБАЛЬНАЯ ВАЖНОСТЬ ПРИЗНАКОВ");
+                WriteExperimentHeader(shap, 3, new[]
+                {
+                    "Модель", "Признак / группа", "Среднее |SHAP|",
+                    "Среднее SHAP", "Объяснённых наблюдений", "Фоновых наблюдений"
+                });
+
+                row = 4;
+                foreach (ShapFeatureImportanceItem item in result.ShapFeatureImportance ??
+                    new List<ShapFeatureImportanceItem>())
+                {
+                    shap.Cell(row, 1).Value = item.ModelName;
+                    shap.Cell(row, 2).Value = item.DisplayName;
+                    shap.Cell(row, 3).Value = item.MeanAbsoluteShapValue;
+                    shap.Cell(row, 4).Value = item.MeanShapValue;
+                    shap.Cell(row, 5).Value = item.ExplainedObservationCount;
+                    shap.Cell(row, 6).Value = item.BackgroundObservationCount;
+                    row++;
+                }
+                FormatExperimentTable(shap, 3, row - 1, 6);
+                shap.Cell(row + 1, 1).Value =
+                    "SHAP рассчитан по точным значениям Шепли для всех коалиций пяти логических групп признаков, на конечном фоне из обучающей выборки. Предыдущая оценка и признак её наличия объединены. Глобальная важность — среднее абсолютное SHAP по выбранным тестовым наблюдениям.";
+                shap.Range(row + 1, 1, row + 3, 6).Merge();
+                shap.Range(row + 1, 1, row + 3, 6).Style.Alignment.WrapText = true;
+                shap.Row(row + 1).Height = 48;
+
+                // 5. Коэффициенты линейной модели.
+                var weights = workbook.Worksheets.Add("Коэффициенты SDCA");
+                PrepareExperimentWorksheet(weights, "КОЭФФИЦИЕНТЫ ЛИНЕЙНОЙ МОДЕЛИ SDCA");
+                WriteExperimentHeader(weights, 3, new[] { "Признак", "Вес на 1 стандартное отклонение" });
+                row = 4;
+                foreach (LinearModelWeightItem item in result.LinearModelWeights ??
+                    new List<LinearModelWeightItem>())
+                {
+                    weights.Cell(row, 1).Value = item.DisplayName;
+                    weights.Cell(row, 2).Value = item.Weight;
+                    row++;
+                }
+                weights.Cell(row + 1, 1).Value = "Свободный член (bias)";
+                weights.Cell(row + 1, 2).Value = result.LinearModelBias;
+                FormatExperimentTable(weights, 3, row - 1, 2);
+                weights.Range(row + 1, 1, row + 1, 2).Style.Font.Bold = true;
+
+                // 6. Методика, параметры и источник данных.
+                var methodology = workbook.Worksheets.Add("Методика");
+                PrepareExperimentWorksheet(methodology, "ПАСПОРТ ЭКСПЕРИМЕНТА");
+                WriteExperimentHeader(methodology, 3, new[] { "Параметр", "Значение" });
+
+                string[,] info =
+                {
+                    { "Сценарий", result.ScenarioName ?? string.Empty },
+                    { "Описание сценария", result.ScenarioDescription ?? string.Empty },
+                    { "Целевая зависимость", result.TargetFormulaDescription ?? string.Empty },
+                    { "Источник данных", result.DataSourceDescription ?? string.Empty },
+                    { "Всего наблюдений", result.TotalRecordCount.ToString() },
+                    { "Обучающая выборка", result.TrainingRecordCount.ToString() },
+                    { "Тестовая выборка", result.TestRecordCount.ToString() },
+                    { "DataSeed", result.DataSeed.ToString() },
+                    { "SplitSeed", result.Seed.ToString() },
+                    { "Ограничения", result.MethodologyNotice ?? string.Empty }
+                };
+
+                for (int i = 0; i < info.GetLength(0); i++)
+                {
+                    methodology.Cell(i + 4, 1).Value = info[i, 0];
+                    methodology.Cell(i + 4, 2).Value = info[i, 1];
+                    methodology.Cell(i + 4, 2).Style.Alignment.WrapText = true;
+                    methodology.Row(i + 4).Height = 34;
+                }
+                FormatExperimentTable(methodology, 3, 3 + info.GetLength(0), 2);
+                methodology.Column(1).Width = 28;
+                methodology.Column(2).Width = 100;
+                methodology.Column(2).Style.Alignment.WrapText = true;
+
+                PrepareOutputDirectory(filePath);
+                workbook.SaveAs(filePath);
+            }
+        }
+
+        private static void PrepareExperimentWorksheet(IXLWorksheet worksheet, string title)
+        {
+            worksheet.Style.Font.FontName = "Arial";
+            worksheet.Style.Font.FontSize = 10;
+            worksheet.Cell(1, 1).Value = title;
+            worksheet.Range(1, 1, 1, 10).Merge();
+            worksheet.Cell(1, 1).Style.Font.Bold = true;
+            worksheet.Cell(1, 1).Style.Font.FontSize = 15;
+            worksheet.Cell(1, 1).Style.Font.FontColor =
+                XLColor.FromColor(Color.FromArgb(BlueR, BlueG, BlueB));
+            worksheet.Row(1).Height = 28;
+            worksheet.Cell(2, 1).Value =
+                "Student Performance Predictor — синтетический эксперимент. Данные не являются записями реальных студентов.";
+            worksheet.Range(2, 1, 2, 10).Merge();
+            worksheet.Cell(2, 1).Style.Font.Italic = true;
+            worksheet.Cell(2, 1).Style.Font.FontColor = XLColor.FromColor(Color.DarkGray);
+            worksheet.Range(2, 1, 2, 10).Style.Alignment.WrapText = true;
+        }
+
+        private static void WriteExperimentHeader(
+            IXLWorksheet worksheet, int row, string[] headers)
+        {
+            for (int column = 0; column < headers.Length; column++)
+                worksheet.Cell(row, column + 1).Value = headers[column];
+
+            StyleExcelHeader(worksheet.Range(row, 1, row, headers.Length));
+            worksheet.Row(row).Height = 32;
+            worksheet.Range(row, 1, row, headers.Length).Style.Alignment.WrapText = true;
+        }
+
+        private static void FormatExperimentTable(
+            IXLWorksheet worksheet, int headerRow, int lastRow, int columnCount)
+        {
+            for (int column = 1; column <= columnCount; column++)
+            {
+                worksheet.Column(column).AdjustToContents(12, 42);
+                worksheet.Column(column).Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            }
+
+            if (lastRow >= headerRow + 1)
+            {
+                worksheet.Range(headerRow + 1, 1, lastRow, columnCount)
+                    .Style.NumberFormat.Format = "0.0000";
+
+                for (int dataRow = headerRow + 1; dataRow <= lastRow; dataRow++)
+                {
+                    if ((dataRow - headerRow) % 2 == 0)
+                    {
+                        worksheet.Range(dataRow, 1, dataRow, columnCount).Style.Fill.BackgroundColor =
+                            XLColor.FromColor(Color.FromArgb(240, 245, 255));
+                    }
+                }
+            }
+
+            worksheet.SheetView.FreezeRows(headerRow);
+            if (lastRow > headerRow)
+                worksheet.Range(headerRow, 1, lastRow, columnCount).SetAutoFilter();
+        }
+
         private static void ValidateSavedRecord(
             PredictionResult result,
             StudentRecord savedRecord)

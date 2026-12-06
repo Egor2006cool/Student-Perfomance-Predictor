@@ -132,6 +132,32 @@ namespace StudentPerformancePredictor.Services
     }
 
     /// <summary>
+    /// Встроенная важность FastForest: накопленный gain разбиений по каждому признаку.
+    /// Для регрессии gain связан со снижением ошибки разбиения; это не классификационный Gini.
+    /// </summary>
+    public sealed class FastForestSplitGainItem
+    {
+        public string FeatureKey { get; set; }
+        public string DisplayName { get; set; }
+        public double SplitGain { get; set; }
+        public double SharePercent { get; set; }
+    }
+
+    /// <summary>
+    /// Глобальная SHAP-важность, рассчитанная значениями Шепли для конечного фонового набора.
+    /// </summary>
+    public sealed class ShapFeatureImportanceItem
+    {
+        public string FeatureKey { get; set; }
+        public string DisplayName { get; set; }
+        public string ModelName { get; set; }
+        public double MeanAbsoluteShapValue { get; set; }
+        public double MeanShapValue { get; set; }
+        public int ExplainedObservationCount { get; set; }
+        public int BackgroundObservationCount { get; set; }
+    }
+
+    /// <summary>
     /// Коэффициент обученной линейной модели SDCA (для нормализованных признаков).
     /// </summary>
     public sealed class LinearModelWeightItem
@@ -172,6 +198,8 @@ namespace StudentPerformancePredictor.Services
         public IList<AcademicModelEvaluation> Evaluations { get; set; }
         public IList<FeatureImportanceItem> LinearFeatureImportance { get; set; }
         public IList<FeatureImportanceItem> FastForestFeatureImportance { get; set; }
+        public IList<FastForestSplitGainItem> FastForestSplitGainImportance { get; set; }
+        public IList<ShapFeatureImportanceItem> ShapFeatureImportance { get; set; }
         public IList<LinearModelWeightItem> LinearModelWeights { get; set; }
         public float LinearModelBias { get; set; }
         public IList<AcademicPredictionComparison> PredictionComparisons { get; set; }
@@ -549,11 +577,19 @@ namespace StudentPerformancePredictor.Services
                 forestEval
             };
 
-            // 5. Permutation Feature Importance (PFI) на тестовой выборке
+            // 5. Permutation Feature Importance (PFI) на тестовой выборке.
             IList<FeatureImportanceItem> linearPfi = ComputePermutationImportance(linearPredictor, linearTestFeatures);
             IList<FeatureImportanceItem> forestPfi = ComputePermutationImportance(fastForestPredictor, fastForestTestFeatures);
 
-            // 6. Веса обученной линейной модели SDCA
+            // 6. Встроенный накопленный gain разбиений FastForest.
+            IList<FastForestSplitGainItem> forestSplitGain =
+                ExtractFastForestSplitGain(fastForestPredictor.Model);
+
+            // 7. SHAP: точные значения Шепли для всех коалиций пяти логических групп признаков.
+            IList<ShapFeatureImportanceItem> shapImportance =
+                CalculateShapleyImportance(testRows, trainRows);
+
+            // 8. Веса обученной линейной модели SDCA
             IList<LinearModelWeightItem> linearWeights = ExtractLinearWeights(linearPredictor.Model);
             float linearBias = linearPredictor.Model.Bias;
 
@@ -573,6 +609,8 @@ namespace StudentPerformancePredictor.Services
                 PredictionComparisons = comparisons,
                 LinearFeatureImportance = linearPfi,
                 FastForestFeatureImportance = forestPfi,
+                FastForestSplitGainImportance = forestSplitGain,
+                ShapFeatureImportance = shapImportance,
                 LinearModelWeights = linearWeights,
                 LinearModelBias = linearBias,
                 MethodologyNotice = BuildMethodologyNotice(scenario)
@@ -971,6 +1009,230 @@ namespace StudentPerformancePredictor.Services
             eval.TrainMAE = trainEval.MAE;
             eval.TrainRMSE = trainEval.RMSE;
             eval.TrainR2 = trainEval.R2;
+        }
+
+        private IList<FastForestSplitGainItem> ExtractFastForestSplitGain(
+            FastForestRegressionModelParameters model)
+        {
+            if (model == null)
+                throw new ArgumentNullException("model");
+
+            VBuffer<float> featureWeights = default(VBuffer<float>);
+            model.GetFeatureWeights(ref featureWeights);
+
+            var items = new List<FastForestSplitGainItem>(FeatureColumnNames.Length);
+            double totalGain = 0.0;
+            var rawGains = new double[FeatureColumnNames.Length];
+
+            for (int i = 0; i < FeatureColumnNames.Length; i++)
+            {
+                double gain = i < featureWeights.Length
+                    ? Math.Max(0.0, featureWeights.GetItemOrDefault(i))
+                    : 0.0;
+                rawGains[i] = gain;
+                totalGain += gain;
+            }
+
+            for (int i = 0; i < FeatureColumnNames.Length; i++)
+            {
+                items.Add(new FastForestSplitGainItem
+                {
+                    FeatureKey = FeatureColumnNames[i],
+                    DisplayName = FeatureDisplayNames[i],
+                    SplitGain = rawGains[i],
+                    SharePercent = totalGain > 1e-12
+                        ? rawGains[i] / totalGain * 100.0
+                        : 0.0
+                });
+            }
+
+            return items.OrderByDescending(item => item.SplitGain).ToList();
+        }
+
+        private IList<ShapFeatureImportanceItem> CalculateShapleyImportance(
+            IList<AcademicObservation> testRows,
+            IList<AcademicObservation> trainRows)
+        {
+            if (testRows == null || testRows.Count == 0)
+                throw new ArgumentException("Для SHAP требуется тестовая выборка.", "testRows");
+            if (trainRows == null || trainRows.Count == 0)
+                throw new ArgumentException("Для SHAP требуется фоновая обучающая выборка.", "trainRows");
+
+            // Расчёт намеренно ограничен равномерно распределёнными наблюдениями,
+            // чтобы анализ оставался приемлемым по времени для настольного приложения.
+            List<AcademicObservation> explainedRows = SelectEvenly(testRows, Math.Min(60, testRows.Count));
+            List<AcademicObservation> backgroundRows = SelectEvenly(trainRows, Math.Min(20, trainRows.Count));
+
+            var result = new List<ShapFeatureImportanceItem>();
+            result.AddRange(CalculateShapleyImportanceForModel(
+                "SDCA",
+                explainedRows,
+                backgroundRows,
+                row => ClampGrade(_linearPredictionEngine.Predict(row).PredictedFinalGrade)));
+
+            result.AddRange(CalculateShapleyImportanceForModel(
+                "FastForest",
+                explainedRows,
+                backgroundRows,
+                row => ClampGrade(_fastForestPredictionEngine.Predict(row).PredictedFinalGrade)));
+
+            return result;
+        }
+
+        private static IList<ShapFeatureImportanceItem> CalculateShapleyImportanceForModel(
+            string modelName,
+            IList<AcademicObservation> explainedRows,
+            IList<AcademicObservation> backgroundRows,
+            Func<AcademicObservation, float> predict)
+        {
+            // PreviousFinalGrade и HasPreviousFinalGrade — одна логическая группа:
+            // это не позволяет фоновому примеру содержать оценку при признаке «нет оценки».
+            string[] featureNames =
+            {
+                "Посещаемость",
+                "Текущий средний балл",
+                "Выполнение заданий",
+                "Своевременность",
+                "Предыдущая оценка (значение и наличие)"
+            };
+
+            const int featureCount = 5;
+            int coalitionCount = 1 << featureCount;
+            int fullMask = coalitionCount - 1;
+
+            double[] factorial = new double[featureCount + 1];
+            factorial[0] = 1.0;
+            for (int i = 1; i < factorial.Length; i++)
+                factorial[i] = factorial[i - 1] * i;
+
+            double[] weightBySubsetSize = new double[featureCount];
+            for (int subsetSize = 0; subsetSize < featureCount; subsetSize++)
+            {
+                weightBySubsetSize[subsetSize] =
+                    factorial[subsetSize] * factorial[featureCount - subsetSize - 1] /
+                    factorial[featureCount];
+            }
+
+            double[] absoluteSums = new double[featureCount];
+            double[] signedSums = new double[featureCount];
+
+            foreach (AcademicObservation target in explainedRows)
+            {
+                double[] coalitionValues = new double[coalitionCount];
+
+                for (int mask = 0; mask < coalitionCount; mask++)
+                {
+                    if (mask == fullMask)
+                    {
+                        coalitionValues[mask] = predict(target);
+                        continue;
+                    }
+
+                    double predictionSum = 0.0;
+                    foreach (AcademicObservation background in backgroundRows)
+                    {
+                        AcademicObservation hybrid =
+                            CreateCoalitionObservation(target, background, mask);
+                        predictionSum += predict(hybrid);
+                    }
+
+                    coalitionValues[mask] = predictionSum / backgroundRows.Count;
+                }
+
+                for (int featureIndex = 0; featureIndex < featureCount; featureIndex++)
+                {
+                    int featureBit = 1 << featureIndex;
+                    double contribution = 0.0;
+
+                    for (int mask = 0; mask < coalitionCount; mask++)
+                    {
+                        if ((mask & featureBit) != 0)
+                            continue;
+
+                        int subsetSize = CountBits(mask);
+                        contribution += weightBySubsetSize[subsetSize] *
+                            (coalitionValues[mask | featureBit] - coalitionValues[mask]);
+                    }
+
+                    signedSums[featureIndex] += contribution;
+                    absoluteSums[featureIndex] += Math.Abs(contribution);
+                }
+            }
+
+            var items = new List<ShapFeatureImportanceItem>(featureCount);
+            for (int i = 0; i < featureCount; i++)
+            {
+                items.Add(new ShapFeatureImportanceItem
+                {
+                    FeatureKey = "shap_group_" + i,
+                    DisplayName = featureNames[i],
+                    ModelName = modelName,
+                    MeanAbsoluteShapValue = absoluteSums[i] / explainedRows.Count,
+                    MeanShapValue = signedSums[i] / explainedRows.Count,
+                    ExplainedObservationCount = explainedRows.Count,
+                    BackgroundObservationCount = backgroundRows.Count
+                });
+            }
+
+            return items.OrderByDescending(item => item.MeanAbsoluteShapValue).ToList();
+        }
+
+        private static AcademicObservation CreateCoalitionObservation(
+            AcademicObservation target,
+            AcademicObservation background,
+            int coalitionMask)
+        {
+            return new AcademicObservation
+            {
+                AttendanceRate = (coalitionMask & 1) != 0
+                    ? target.AttendanceRate : background.AttendanceRate,
+                CurrentAverageGrade = (coalitionMask & 2) != 0
+                    ? target.CurrentAverageGrade : background.CurrentAverageGrade,
+                AssignmentCompletionRate = (coalitionMask & 4) != 0
+                    ? target.AssignmentCompletionRate : background.AssignmentCompletionRate,
+                OnTimeCompletionRate = (coalitionMask & 8) != 0
+                    ? target.OnTimeCompletionRate : background.OnTimeCompletionRate,
+                PreviousFinalGrade = (coalitionMask & 16) != 0
+                    ? target.PreviousFinalGrade : background.PreviousFinalGrade,
+                HasPreviousFinalGrade = (coalitionMask & 16) != 0
+                    ? target.HasPreviousFinalGrade : background.HasPreviousFinalGrade,
+                FinalGrade = target.FinalGrade
+            };
+        }
+
+        private static List<AcademicObservation> SelectEvenly(
+            IList<AcademicObservation> source,
+            int maximumCount)
+        {
+            if (source == null)
+                throw new ArgumentNullException("source");
+
+            if (maximumCount <= 0 || source.Count == 0)
+                return new List<AcademicObservation>();
+            if (source.Count <= maximumCount)
+                return source.ToList();
+
+            var selected = new List<AcademicObservation>(maximumCount);
+            for (int i = 0; i < maximumCount; i++)
+            {
+                int index = maximumCount == 1
+                    ? 0
+                    : (int)Math.Round(i * (source.Count - 1.0) / (maximumCount - 1.0));
+                selected.Add(source[index]);
+            }
+
+            return selected;
+        }
+
+        private static int CountBits(int value)
+        {
+            int count = 0;
+            while (value != 0)
+            {
+                count += value & 1;
+                value >>= 1;
+            }
+            return count;
         }
 
         private IList<FeatureImportanceItem> ComputePermutationImportance<TModelParameters>(

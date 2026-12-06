@@ -100,6 +100,7 @@ namespace StudentPerformancePredictor
         private Button btnRunAcademicExperiment;
         private Button btnRunRobustness;
         private Button btnRetrainModels;
+        private Button btnExportExperimentExcel;
         private ComboBox cmbExperimentScenario;
         private Label lblScenarioDescription;
         private Label lblExperimentSummary;
@@ -1653,6 +1654,13 @@ namespace StudentPerformancePredictor
 
             var cardTable = MakeCard(new Point(20, 254), new Size(940, 304));
             cardTable.Controls.Add(MakeSectionLabel("Результаты сравнения: обучение и тест", 18, 14));
+
+            btnExportExperimentExcel = MakeAccentButton(
+                "Экспорт полного отчёта в Excel", 690, 8, 230, 32, Color.FromArgb(33, 140, 75));
+            btnExportExperimentExcel.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
+            btnExportExperimentExcel.Enabled = false;
+            btnExportExperimentExcel.Click += BtnExportExperimentExcel_Click;
+            cardTable.Controls.Add(btnExportExperimentExcel);
             lblExperimentSummary = new Label
             {
                 Text = "Выберите сценарий и запустите расчёт. Все три метода проверяются на общей тестовой части одной синтетической выборки.",
@@ -1718,9 +1726,9 @@ namespace StudentPerformancePredictor
             cardPfi.Controls.Add(MakeSectionLabel("Permutation Feature Importance (PFI)", 18, 14));
             var pfiNote = new Label
             {
-                Text = "PFI рассчитан на тестовой части (10 перестановок на признак). ΔR² = R² после перестановки − исходный R²: отрицательное значение означает снижение R². ΔMAE = MAE после перестановки − исходный MAE: положительное означает рост ошибки. Доля — часть суммы |ΔR²|, а не причинный процент.",
+                Text = "PFI: перестановка признака и изменение метрик. Gain FastForest: накопленный выигрыш разбиений деревьев регрессии (не классификационный Gini). SHAP: значения Шепли, усреднённые по конечному фону и тестовым наблюдениям; предыдущая оценка и её наличие объясняются совместно. Все методы показывают связь модели с признаками, а не причинность.",
                 Location = new Point(16, 42),
-                Size = new Size(908, 54),
+                Size = new Size(908, 70),
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", 8.1f),
@@ -1730,7 +1738,7 @@ namespace StudentPerformancePredictor
             cardPfi.Controls.Add(pfiNote);
 
             dgvFeatureImportance = CreateAcademicExperimentGrid(
-                new Point(16, 102), new Size(908, 238));
+                new Point(16, 120), new Size(908, 220));
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("Feature", "Признак", 175, 150));
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaDeltaR2", "SDCA ΔR²", 92, 82, "+0.0000;-0.0000;0.0000"));
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaDeltaMae", "SDCA ΔMAE", 92, 82, "+0.0000;-0.0000;0.0000"));
@@ -1738,6 +1746,10 @@ namespace StudentPerformancePredictor
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestDeltaR2", "FF ΔR²", 92, 82, "+0.0000;-0.0000;0.0000"));
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestDeltaMae", "FF ΔMAE", 92, 82, "+0.0000;-0.0000;0.0000"));
             dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestShare", "FF доля %", 88, 78, "F1"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestSplitGain", "FF gain", 82, 72, "F4"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestGainShare", "FF gain %", 82, 72, "F1"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("SdcaShapAbs", "SDCA SHAP |φ|", 94, 82, "F4"));
+            dgvFeatureImportance.Columns.Add(CreateAcademicExperimentColumn("ForestShapAbs", "FF SHAP |φ|", 94, 82, "F4"));
             cardPfi.Controls.Add(dgvFeatureImportance);
             pg.Controls.Add(cardPfi);
 
@@ -1899,6 +1911,47 @@ namespace StudentPerformancePredictor
             }
         }
 
+        private void BtnExportExperimentExcel_Click(object sender, EventArgs e)
+        {
+            if (_lastAcademicExperimentResult == null)
+                return;
+
+            using (var dialog = new SaveFileDialog
+            {
+                Filter = "Excel (*.xlsx)|*.xlsx",
+                DefaultExt = "xlsx",
+                AddExtension = true,
+                Title = "Сохранить полный отчёт эксперимента",
+                FileName = "Полный_отчёт_эксперимента_" + DateTime.Now.ToString("yyyyMMdd_HHmm")
+            })
+            {
+                if (dialog.ShowDialog() != DialogResult.OK)
+                    return;
+
+                try
+                {
+                    _exportService.ExportAcademicExperimentToExcel(
+                        _lastAcademicExperimentResult, dialog.FileName);
+
+                    MessageBox.Show(
+                        "Полный Excel-отчёт по эксперименту сохранён. В него включены метрики, " +
+                        "тестовые прогнозы, PFI, gain FastForest, SHAP и коэффициенты SDCA.",
+                        "Отчёт эксперимента сохранён",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(
+                        "Не удалось сформировать полный Excel-отчёт:" +
+                        Environment.NewLine + Environment.NewLine + ex.Message,
+                        "Ошибка экспорта",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            }
+        }
+
         private void BtnRunRobustness_Click(object sender, EventArgs e)
         {
             using (var form = new AcademicRobustnessForm())
@@ -1994,6 +2047,8 @@ namespace StudentPerformancePredictor
 
                 PopulateFeatureImportanceGrid(_lastAcademicExperimentResult);
                 PopulateLinearWeightsGrid(_lastAcademicExperimentResult);
+                if (btnExportExperimentExcel != null)
+                    btnExportExperimentExcel.Enabled = true;
                 RenderAcademicExperimentCharts(_lastAcademicExperimentResult);
 
                 var notes = new List<string>();
@@ -2059,14 +2114,56 @@ namespace StudentPerformancePredictor
                 }
             }
 
+            Dictionary<string, FastForestSplitGainItem> gainItems =
+                new Dictionary<string, FastForestSplitGainItem>(StringComparer.Ordinal);
+            Dictionary<string, ShapFeatureImportanceItem> sdcaShap =
+                new Dictionary<string, ShapFeatureImportanceItem>(StringComparer.Ordinal);
+            Dictionary<string, ShapFeatureImportanceItem> forestShap =
+                new Dictionary<string, ShapFeatureImportanceItem>(StringComparer.Ordinal);
+
+            if (result != null && result.FastForestSplitGainImportance != null)
+            {
+                foreach (FastForestSplitGainItem item in result.FastForestSplitGainImportance)
+                    if (item != null && !string.IsNullOrEmpty(item.FeatureKey))
+                        gainItems[item.FeatureKey] = item;
+            }
+
+            if (result != null && result.ShapFeatureImportance != null)
+            {
+                foreach (ShapFeatureImportanceItem item in result.ShapFeatureImportance)
+                {
+                    if (item == null) continue;
+                    if (item.ModelName == "SDCA")
+                        sdcaShap[item.FeatureKey] = item;
+                    else if (item.ModelName == "FastForest")
+                        forestShap[item.FeatureKey] = item;
+                }
+            }
+
             string[] featureKeys = AcademicModelConfiguration.GetFeatureColumnNames();
             string[] displayNames = AcademicModelConfiguration.GetFeatureDisplayNames();
             for (int i = 0; i < featureKeys.Length && i < displayNames.Length; i++)
             {
                 FeatureImportanceItem sdca;
                 FeatureImportanceItem forest;
+                FastForestSplitGainItem gain;
                 sdcaItems.TryGetValue(featureKeys[i], out sdca);
                 forestItems.TryGetValue(featureKeys[i], out forest);
+                gainItems.TryGetValue(featureKeys[i], out gain);
+
+                string shapKey = i < 4 ? "shap_group_" + i : null;
+                ShapFeatureImportanceItem sdcaShapItem;
+                ShapFeatureImportanceItem forestShapItem;
+                if (shapKey == null)
+                {
+                    sdcaShapItem = null;
+                    forestShapItem = null;
+                }
+                else
+                {
+                    sdcaShap.TryGetValue(shapKey, out sdcaShapItem);
+                    forestShap.TryGetValue(shapKey, out forestShapItem);
+                }
 
                 dgvFeatureImportance.Rows.Add(
                     displayNames[i],
@@ -2075,7 +2172,26 @@ namespace StudentPerformancePredictor
                     sdca == null ? (object)DBNull.Value : sdca.NormalizedSharePercent,
                     forest == null ? (object)DBNull.Value : forest.DeltaR2,
                     forest == null ? (object)DBNull.Value : forest.DeltaMAE,
-                    forest == null ? (object)DBNull.Value : forest.NormalizedSharePercent);
+                    forest == null ? (object)DBNull.Value : forest.NormalizedSharePercent,
+                    gain == null ? (object)DBNull.Value : gain.SplitGain,
+                    gain == null ? (object)DBNull.Value : gain.SharePercent,
+                    sdcaShapItem == null ? (object)DBNull.Value : sdcaShapItem.MeanAbsoluteShapValue,
+                    forestShapItem == null ? (object)DBNull.Value : forestShapItem.MeanAbsoluteShapValue);
+            }
+
+            ShapFeatureImportanceItem previousSdca;
+            ShapFeatureImportanceItem previousForest;
+            sdcaShap.TryGetValue("shap_group_4", out previousSdca);
+            forestShap.TryGetValue("shap_group_4", out previousForest);
+            if (previousSdca != null || previousForest != null)
+            {
+                dgvFeatureImportance.Rows.Add(
+                    "SHAP: предыдущая оценка + наличие",
+                    DBNull.Value, DBNull.Value, DBNull.Value,
+                    DBNull.Value, DBNull.Value, DBNull.Value,
+                    DBNull.Value, DBNull.Value,
+                    previousSdca == null ? (object)DBNull.Value : previousSdca.MeanAbsoluteShapValue,
+                    previousForest == null ? (object)DBNull.Value : previousForest.MeanAbsoluteShapValue);
             }
         }
 
