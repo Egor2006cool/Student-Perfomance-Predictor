@@ -763,8 +763,6 @@ namespace StudentPerformancePredictor
 
         // Страница 1 — Ввод данных
 
-        // Страница 1 — Ввод данных
-
         private Panel BuildPageInput()
         {
             var pg = MakePage();
