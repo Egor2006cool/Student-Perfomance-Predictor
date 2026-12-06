@@ -462,7 +462,7 @@ namespace StudentPerformancePredictor
                 Text = "Шаг 1. Откройте «Ввод данных» и заполните занятия, пропуски, текущую оценку и выполнение заданий.\n" +
                        "Шаг 2. Выберите алгоритм: экспертная формула, SDCA или FastForest.\n" +
                        "Шаг 3. Нажмите «Рассчитать прогноз и сохранить». Программа рассчитает результат и сохранит запись в истории.\n" +
-                       "Шаг 4. На странице «Результат» изучите прогноз и рекомендации; оттуда можно сохранить индивидуальный PDF или Excel.",
+                       "Шаг 4. На странице «Результат» изучите прогноз и рекомендации, сохраните индивидуальный PDF или Excel. Кнопка «Что если» позволяет изменить показатели и проверить альтернативный сценарий без создания новой записи.",
                 Location = new Point(18, 42), Size = new Size(900, 104), AutoSize = false,
                 Font = new Font("Segoe UI", 9.5f), ForeColor = TextPrimary, BackColor = Color.Transparent
             });
@@ -484,22 +484,22 @@ namespace StudentPerformancePredictor
             });
             pg.Controls.Add(fields);
 
-            var research = MakeCard(new Point(20, 496), new Size(940, 184));
+            var research = MakeCard(new Point(20, 496), new Size(940, 218));
             research.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            research.Controls.Add(MakeSectionLabel("3. Эксперименты и проверки моделей", 18, 12));
+            research.Controls.Add(MakeSectionLabel("3. Для чего нужны остальные разделы", 18, 12));
             research.Controls.Add(new Label
             {
-                Text = "«Эксперименты» сравнивают три алгоритма на искусственно сгенерированных данных в контрольном, линейном и нелинейном сценариях. Эти запуски не используют записи студентов из базы.\n\n" +
-                       "«Проверки и мониторинг» — отдельные инструменты для проверки устойчивости, 5-кратной кросс-валидации и анализа ошибок по фактическим оценкам.",
-                Location = new Point(18, 42), Size = new Size(900, 102), AutoSize = false,
+                Text = "«Аналитика» — сводка последнего прогноза. «История прогнозов» — поиск, редактирование, удаление и импорт записей из Excel; здесь же вносится фактическая оценка. «Фактическая оценка» показывает качество на записях, для которых уже известен результат.\\n\\n" +
+                       "«Эксперименты» сравнивают три модели на синтетических сценариях. Переобучение в этом разделе обновляет рабочие модели на синтетических данных, а не на истории студентов. «Проверки и мониторинг» запускают анализ устойчивости, кросс-валидацию и мониторинг фактических ошибок.",
+                Location = new Point(18, 42), Size = new Size(900, 132), AutoSize = false,
                 Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
             });
-            var goChecks = MakeAccentButton("Открыть проверки моделей", 18, 146, 230, 30, Color.FromArgb(54, 140, 105));
+            var goChecks = MakeAccentButton("Открыть проверки моделей", 18, 178, 230, 30, Color.FromArgb(54, 140, 105));
             goChecks.Click += (sender, args) => NavigateTo(6);
             research.Controls.Add(goChecks);
             pg.Controls.Add(research);
 
-            var web = MakeCard(new Point(20, 694), new Size(940, 128));
+            var web = MakeCard(new Point(20, 730), new Size(940, 128));
             web.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             web.Controls.Add(MakeSectionLabel("4. Прогнозирование через браузер", 18, 12));
             web.Controls.Add(new Label
