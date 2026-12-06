@@ -75,6 +75,14 @@ namespace StudentPerformancePredictor
         private Button btnPredict;
         private Label lblEditMode;
 
+        // Состояние переработанной формы ввода.
+        private Button[] _algorithmChoiceButtons;
+        private Panel _inputScrollContent;
+        private Panel _inputOptionalCard;
+        private Panel _inputOptionalContent;
+        private Button _inputOptionalToggle;
+        private bool _inputOptionalExpanded;
+
         // Контролы: Результат 
         private Panel pnlGPACard;
         private Label lblGPAValue, lblGPAConclusion, lblGPAName;
@@ -755,18 +763,21 @@ namespace StudentPerformancePredictor
 
         // Страница 1 — Ввод данных
 
+        // Страница 1 — Ввод данных
+
         private Panel BuildPageInput()
         {
             var pg = MakePage();
             pg.AutoScroll = false;
 
-            // Основное содержимое прокручивается независимо от нижней панели действий.
             var scrollContent = new Panel
             {
                 Dock = DockStyle.Fill,
                 AutoScroll = true,
                 BackColor = BgMain
             };
+            _inputScrollContent = scrollContent;
+
             var actionFooter = new Panel
             {
                 Dock = DockStyle.Bottom,
@@ -784,14 +795,15 @@ namespace StudentPerformancePredictor
             pg.Controls.Add(actionFooter);
             actionFooter.BringToFront();
 
-            scrollContent.Controls.Add(MakePageHeader("1. Данные для прогноза",
-                "Шаг 1 из 3. Основные показатели рассчитывают прогноз; дополнительные сведения используются только в рекомендациях."));
+            scrollContent.Controls.Add(MakePageHeader(
+                "1. Ввод данных для прогноза",
+                "Заполните учебные показатели, выберите модель и при необходимости добавьте сведения для рекомендаций."));
 
             lblEditMode = new Label
             {
                 Text = "",
-                Location = new Point(20, 84),
-                Size = new Size(600, 20),
+                Location = new Point(20, 88),
+                Size = new Size(800, 20),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Italic),
                 ForeColor = Color.FromArgb(250, 180, 50),
                 BackColor = Color.Transparent,
@@ -799,30 +811,37 @@ namespace StudentPerformancePredictor
             };
             scrollContent.Controls.Add(lblEditMode);
 
-            // Имя студента
-            var cardName = MakeCard(new Point(20, 110), new Size(940, 60));
+            // Идентификатор записи нужен для истории, но не участвует в прогнозе.
+            var cardName = MakeCard(new Point(20, 114), new Size(940, 72));
             cardName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardName.Controls.Add(MakeFieldLabel("Имя или обезличенный ID", 20, 16));
+            cardName.Controls.Add(MakeFieldLabel("Имя или обезличенный ID", 20, 14));
             txtStudentName = new TextBox
             {
-                // Поле начинается правее подписи, чтобы элементы не накладывались.
-                Location = new Point(260, 15),
-                Size = new Size(360, 28),
-                Font = new Font("Segoe UI", 11f),
+                Location = new Point(260, 14),
+                Size = new Size(390, 28),
+                Font = new Font("Segoe UI", 10.5f),
                 Text = "Студент",
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = BgCard,
                 ForeColor = TextPrimary
             };
             cardName.Controls.Add(txtStudentName);
+            cardName.Controls.Add(new Label
+            {
+                Text = "Необязательно. Имя не участвует в математическом расчёте прогноза.",
+                Location = new Point(20, 45),
+                Size = new Size(850, 17),
+                Font = new Font("Segoe UI", 8f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            });
             scrollContent.Controls.Add(cardName);
 
-            // Основные академические показатели. Два столбца сокращают высоту формы,
-            // чтобы нижние дополнительные поля не попадали под панель действий Windows/приложения.
-            var cardAcad = MakeCard(new Point(20, 175), new Size(940, 235));
+            // Основные учебные показатели.
+            var cardAcad = MakeCard(new Point(20, 198), new Size(940, 260));
             cardAcad.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             cardAcad.Controls.Add(MakeSectionLabel(
-                "Основные показатели — непосредственно участвуют в прогнозе", 20, 10));
+                "Шаг 1. Учебные показатели — используются выбранной моделью", 20, 10));
 
             nudTotalClasses = MakeNUD(1, 1000, 60, 0);
             nudAbsences = MakeNUD(0, 60, 0, 0);
@@ -838,31 +857,29 @@ namespace StudentPerformancePredictor
                 nudPreviousGrade.Enabled = chkUsePreviousGrade.Checked;
             };
 
-            // Левый столбец.
             AddCompactFieldRow(cardAcad, "Общее количество занятий",
-                "Количество занятий за рассматриваемый период",
-                nudTotalClasses, null, 20, 300, 42, 260);
+                "За рассматриваемый учебный период", nudTotalClasses,
+                null, 20, 300, 58, 260);
             AddCompactFieldRow(cardAcad, "Текущая средняя оценка",
-                "0–10 баллов (текущая успеваемость)",
-                nudCurrentAverageGrade, null, 20, 300, 108, 260);
+                "Средний балл по уже полученным оценкам, шкала 0–10",
+                nudCurrentAverageGrade, null, 20, 300, 122, 260);
             AddCompactFieldRow(cardAcad, "Выполнение заданий",
-                "0–100% (доля выполненных заданий)",
-                nudAssignmentCompletion, null, 20, 300, 174, 260);
+                "Доля выполненных заданий, 0–100%",
+                nudAssignmentCompletion, null, 20, 300, 186, 260);
 
-            // Правый столбец.
             AddCompactFieldRow(cardAcad, "Количество пропусков",
-                "От 0 до общего количества занятий",
-                nudAbsences, null, 480, 770, 42, 260);
+                "Не может превышать общее количество занятий",
+                nudAbsences, null, 480, 770, 58, 260);
             AddCompactFieldRow(cardAcad, "Предыдущая итоговая оценка",
-                "Необязательно: включите поле, если оценка известна",
-                nudPreviousGrade, chkUsePreviousGrade, 480, 770, 108, 260);
-            AddCompactFieldRow(cardAcad, "Своевременность выполнения",
-                "0–100% (доля заданий, сданных в срок)",
-                nudOnTimeCompletion, null, 480, 770, 174, 260);
+                "Отметьте флажок, если предыдущая оценка известна",
+                nudPreviousGrade, chkUsePreviousGrade, 480, 770, 122, 260);
+            AddCompactFieldRow(cardAcad, "Своевременность сдачи",
+                "Доля заданий, сданных в срок, 0–100%",
+                nudOnTimeCompletion, null, 480, 770, 186, 260);
 
             lblAttendanceRate = new Label
             {
-                Text = "Посещаемость (автоматически): 100,0%",
+                Text = "Посещаемость — автоматически: 100,0%",
                 Location = new Point(555, 10),
                 Size = new Size(360, 24),
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
@@ -880,19 +897,20 @@ namespace StudentPerformancePredictor
             nudAbsences.ValueChanged += (sender, args) => UpdateAttendancePreview();
             scrollContent.Controls.Add(cardAcad);
 
-            // Выбор алгоритма — компактная карточка сразу под академическими показателями.
-            var cardAlgorithm = MakeCard(new Point(20, 420), new Size(940, 110));
+            // Три доступных варианта выбора модели.
+            // Скрытый ComboBox оставлен для совместимости со старой логикой расчёта
+            // и загрузкой выбранного алгоритма из истории.
+            var cardAlgorithm = MakeCard(new Point(20, 470), new Size(940, 190));
             cardAlgorithm.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardAlgorithm.Controls.Add(MakeSectionLabel("Выберите способ расчёта прогноза", 20, 10));
+            cardAlgorithm.Controls.Add(MakeSectionLabel(
+                "Шаг 2. Выберите способ расчёта прогноза", 20, 10));
+
             cmbPredictionAlgorithm = new ComboBox
             {
-                Location = new Point(250, 38),
-                Size = new Size(430, 30),
+                Location = new Point(-1000, -1000),
+                Size = new Size(1, 1),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 10f),
-                BackColor = BgCard,
-                ForeColor = TextPrimary,
-                IntegralHeight = false
+                Visible = false
             };
             cmbPredictionAlgorithm.Items.Add("Экспертная формула");
             cmbPredictionAlgorithm.Items.Add("SDCA — линейная регрессия");
@@ -901,10 +919,21 @@ namespace StudentPerformancePredictor
             cmbPredictionAlgorithm.SelectedIndexChanged += (sender, args) => UpdateAlgorithmDescription();
             cardAlgorithm.Controls.Add(cmbPredictionAlgorithm);
 
+            _algorithmChoiceButtons = new Button[3];
+            _algorithmChoiceButtons[0] = CreateAlgorithmChoiceButton(
+                "ЭКСПЕРТНАЯ ФОРМУЛА\nЗаранее заданные веса", 0, 20);
+            _algorithmChoiceButtons[1] = CreateAlgorithmChoiceButton(
+                "SDCA\nОбучаемая линейная регрессия", 1, 326);
+            _algorithmChoiceButtons[2] = CreateAlgorithmChoiceButton(
+                "FASTFOREST\nАнсамбль деревьев решений", 2, 632);
+
+            foreach (Button choice in _algorithmChoiceButtons)
+                cardAlgorithm.Controls.Add(choice);
+
             lblAlgorithmDescription = new Label
             {
-                Location = new Point(20, 72),
-                Size = new Size(900, 30),
+                Location = new Point(20, 132),
+                Size = new Size(900, 42),
                 AutoSize = false,
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = TextSecond,
@@ -915,124 +944,87 @@ namespace StudentPerformancePredictor
             UpdateAlgorithmDescription();
             scrollContent.Controls.Add(cardAlgorithm);
 
-            // Дополнительные сведения стоят рядом: личные поля больше не уходят
-            // ниже фиксированной кнопки расчёта.
-            var cardAct = MakeCard(new Point(20, 540), new Size(455, 145));
-            cardAct.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            cardAct.Controls.Add(MakeSectionLabel("Внеучебная активность — для рекомендаций", 18, 10));
+            // Дополнительные сведения по умолчанию не раскрыты и не учитываются.
+            _inputOptionalCard = MakeCard(new Point(20, 672), new Size(940, 78));
+            _inputOptionalCard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+
+            _inputOptionalToggle = new Button
+            {
+                Text = "＋  Дополнительные сведения (необязательно)",
+                Location = new Point(16, 8),
+                Size = new Size(900, 34),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false
+            };
+            _inputOptionalToggle.FlatAppearance.BorderSize = 0;
+            _inputOptionalToggle.Click += (sender, args) =>
+                SetInputOptionalExpanded(!_inputOptionalExpanded);
+            _inputOptionalCard.Controls.Add(_inputOptionalToggle);
+
+            _inputOptionalCard.Controls.Add(new Label
+            {
+                Text = "Указывайте только известные сведения. Они не входят непосредственно в расчёт оценки.",
+                Location = new Point(20, 46),
+                Size = new Size(880, 18),
+                Font = new Font("Segoe UI", 8f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            });
+
+            _inputOptionalContent = new Panel
+            {
+                Location = new Point(12, 72),
+                Size = new Size(916, 164),
+                BackColor = BgCard,
+                Tag = "card",
+                Visible = false
+            };
 
             nudConferences = MakeNUD(0, 5, 0, 0);
             nudSocialActivity = MakeNUD(0, 20, 0, 0);
-            chkUseConferences = MakeUseCheck(true);
-            chkUseSocialActivity = MakeUseCheck(true);
-
-            AddFieldRow(cardAct, "Научные конференции",
-                "Количество участий (0–5)",
-                nudConferences, chkUseConferences, 40);
-            AddFieldRow(cardAct, "Общественная деятельность",
-                "Количество мероприятий (0–20)",
-                nudSocialActivity, chkUseSocialActivity, 88);
-            scrollContent.Controls.Add(cardAct);
-
-            var cardPers = MakeCard(new Point(490, 540), new Size(470, 145));
-            cardPers.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardPers.Controls.Add(MakeSectionLabel("Личные показатели — для рекомендаций", 18, 10));
-
             nudSleepHours = MakeNUD(0, 12, 7, 1);
             nudFamilySupport = MakeNUD(0, 10, 5, 0);
             nudMotivation = MakeNUD(0, 10, 5, 0);
-            nudSleepHours.Width = 95;
-            nudFamilySupport.Width = 95;
-            nudMotivation.Width = 95;
-            chkUseSleepHours = MakeUseCheck(false);
-            chkUseFamilySupport = MakeUseCheck(false);
-            chkUseMotivation = MakeUseCheck(false);
 
-            // Три короткие колонки с одинаковой структурой: показатель, шкала, значение.
-            cardPers.Controls.Add(new Label
-            {
-                Text = "Часы сна в сутки",
-                Location = new Point(12, 42),
-                Size = new Size(135, 22),
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
-                ForeColor = TextPrimary,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            cardPers.Controls.Add(new Label
-            {
-                Text = "0–12 часов",
-                Location = new Point(12, 65),
-                Size = new Size(135, 16),
-                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
-                ForeColor = TextSecond,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            nudSleepHours.Location = new Point(20, 91);
-            cardPers.Controls.Add(nudSleepHours);
-            chkUseSleepHours.Location = new Point(119, 93);
-            cardPers.Controls.Add(chkUseSleepHours);
+            chkUseConferences = MakeOptionalCheckBox("Учитывать");
+            chkUseSocialActivity = MakeOptionalCheckBox("Учитывать");
+            chkUseSleepHours = MakeOptionalCheckBox("Учитывать");
+            chkUseFamilySupport = MakeOptionalCheckBox("Сохранить");
+            chkUseMotivation = MakeOptionalCheckBox("Учитывать");
 
-            cardPers.Controls.Add(new Label
-            {
-                Text = "Поддержка семьи",
-                Location = new Point(162, 42),
-                Size = new Size(140, 22),
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
-                ForeColor = TextPrimary,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            cardPers.Controls.Add(new Label
-            {
-                Text = "0–10 баллов",
-                Location = new Point(162, 65),
-                Size = new Size(140, 16),
-                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
-                ForeColor = TextSecond,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            nudFamilySupport.Location = new Point(174, 91);
-            cardPers.Controls.Add(nudFamilySupport);
-            chkUseFamilySupport.Location = new Point(273, 93);
-            cardPers.Controls.Add(chkUseFamilySupport);
+            BindOptionalInput(chkUseConferences, nudConferences);
+            BindOptionalInput(chkUseSocialActivity, nudSocialActivity);
+            BindOptionalInput(chkUseSleepHours, nudSleepHours);
+            BindOptionalInput(chkUseFamilySupport, nudFamilySupport);
+            BindOptionalInput(chkUseMotivation, nudMotivation);
 
-            cardPers.Controls.Add(new Label
-            {
-                Text = "Уровень мотивации",
-                Location = new Point(312, 42),
-                Size = new Size(145, 22),
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
-                ForeColor = TextPrimary,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            cardPers.Controls.Add(new Label
-            {
-                Text = "0–10 баллов",
-                Location = new Point(312, 65),
-                Size = new Size(145, 16),
-                Font = new Font("Segoe UI", 7.8f, FontStyle.Italic),
-                ForeColor = TextSecond,
-                TextAlign = ContentAlignment.MiddleCenter,
-                BackColor = Color.Transparent
-            });
-            nudMotivation.Location = new Point(324, 91);
-            cardPers.Controls.Add(nudMotivation);
-            chkUseMotivation.Location = new Point(423, 93);
-            cardPers.Controls.Add(chkUseMotivation);
+            AddOptionalInput(_inputOptionalContent, "Научные конференции",
+                "Количество участий, 0–5", nudConferences, chkUseConferences, 12, 8);
+            AddOptionalInput(_inputOptionalContent, "Общественная деятельность",
+                "Количество мероприятий, 0–20", nudSocialActivity, chkUseSocialActivity, 318, 8);
+            AddOptionalInput(_inputOptionalContent, "Сон в сутки",
+                "Продолжительность, 0–12 часов", nudSleepHours, chkUseSleepHours, 624, 8);
+            AddOptionalInput(_inputOptionalContent, "Поддержка семьи",
+                "Контекстные сведения, 0–10; не оцениваются", nudFamilySupport, chkUseFamilySupport, 12, 86);
+            AddOptionalInput(_inputOptionalContent, "Учебная мотивация",
+                "Самооценка, 0–10", nudMotivation, chkUseMotivation, 318, 86);
 
-            scrollContent.Controls.Add(cardPers);
+            _inputOptionalCard.Controls.Add(_inputOptionalContent);
+            scrollContent.Controls.Add(_inputOptionalCard);
+            SetInputOptionalExpanded(false);
 
-            // Фиксированная панель действий всегда остаётся видимой.
+            // Нижняя панель остаётся доступной при прокрутке.
             btnPredict = new Button
             {
-                Text = "  Рассчитать прогноз и сохранить",
+                Text = "  Рассчитать и сохранить прогноз",
                 Location = new Point(20, 13),
-                Size = new Size(330, 54),
-                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Size = new Size(345, 54),
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
@@ -1045,11 +1037,22 @@ namespace StudentPerformancePredictor
             btnPredict.Click += BtnPredict_Click;
             actionFooter.Controls.Add(btnPredict);
 
+            actionFooter.Controls.Add(new Label
+            {
+                Text = "Результат откроется автоматически и сохранится в истории прогнозов.",
+                Location = new Point(380, 20),
+                Size = new Size(285, 38),
+                Font = new Font("Segoe UI", 8f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft
+            });
+
             btnCancelEdit = new Button
             {
                 Text = "Отменить редактирование",
-                Location = new Point(365, 18),
-                Size = new Size(250, 44),
+                Location = new Point(690, 18),
+                Size = new Size(235, 44),
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = TextPrimary,
                 BackColor = BgCard,
@@ -1064,10 +1067,117 @@ namespace StudentPerformancePredictor
             btnCancelEdit.Click += (sender, args) => CancelEdit();
             actionFooter.Controls.Add(btnCancelEdit);
 
-            scrollContent.AutoScrollMinSize = new Size(0, 705);
-
+            scrollContent.AutoScrollMinSize = new Size(0, 780);
             UpdateAttendancePreview();
             return pg;
+        }
+
+        private Button CreateAlgorithmChoiceButton(string text, int algorithmIndex, int x)
+        {
+            var button = new Button
+            {
+                Text = text,
+                Tag = algorithmIndex,
+                Location = new Point(x, 44),
+                Size = new Size(285, 78),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(12, 6, 8, 6),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                Cursor = Cursors.Hand,
+                UseVisualStyleBackColor = false,
+                AccessibleName = "Выбрать алгоритм " + text
+            };
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.BorderColor = BorderColor;
+            button.FlatAppearance.MouseOverBackColor = _isDarkTheme
+                ? Color.FromArgb(27, 43, 74)
+                : Color.FromArgb(235, 242, 252);
+            button.FlatAppearance.MouseDownBackColor = _isDarkTheme
+                ? Color.FromArgb(38, 58, 96)
+                : Color.FromArgb(220, 232, 249);
+
+            button.Click += (sender, args) =>
+            {
+                if (cmbPredictionAlgorithm == null) return;
+                cmbPredictionAlgorithm.SelectedIndex = algorithmIndex;
+                UpdateAlgorithmDescription();
+            };
+            return button;
+        }
+
+        private CheckBox MakeOptionalCheckBox(string text)
+        {
+            return new CheckBox
+            {
+                Text = text,
+                Checked = false,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand
+            };
+        }
+
+        private void BindOptionalInput(CheckBox toggle, NumericUpDown input)
+        {
+            input.Enabled = toggle.Checked;
+            toggle.CheckedChanged += (sender, args) =>
+            {
+                input.Enabled = toggle.Checked;
+            };
+        }
+
+        private void AddOptionalInput(Panel host, string title, string hint,
+            NumericUpDown input, CheckBox toggle, int x, int y)
+        {
+            host.Controls.Add(new Label
+            {
+                Text = title,
+                Location = new Point(x, y),
+                Size = new Size(280, 20),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
+            });
+            host.Controls.Add(new Label
+            {
+                Text = hint,
+                Location = new Point(x, y + 22),
+                Size = new Size(280, 17),
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
+            });
+
+            input.Location = new Point(x, y + 43);
+            input.Width = 88;
+            toggle.Location = new Point(x + 105, y + 47);
+            host.Controls.Add(input);
+            host.Controls.Add(toggle);
+        }
+
+        private void SetInputOptionalExpanded(bool expanded)
+        {
+            if (_inputOptionalCard == null || _inputOptionalContent == null ||
+                _inputOptionalToggle == null)
+                return;
+
+            _inputOptionalExpanded = expanded;
+            _inputOptionalContent.Visible = expanded;
+            _inputOptionalCard.Height = expanded ? 246 : 78;
+            _inputOptionalToggle.Text = expanded
+                ? "−  Скрыть дополнительные сведения"
+                : "＋  Дополнительные сведения (необязательно)";
+            _inputOptionalToggle.BackColor = BgCard;
+            _inputOptionalToggle.ForeColor = TextPrimary;
+
+            if (_inputScrollContent != null)
+                _inputScrollContent.AutoScrollMinSize =
+                    new Size(0, expanded ? 950 : 780);
         }
 
         private void UpdateAlgorithmDescription()
@@ -1079,25 +1189,47 @@ namespace StudentPerformancePredictor
             {
                 case (int)PredictionAlgorithm.ExpertFormula:
                     lblAlgorithmDescription.Text =
-                        "Экспертная формула: прозрачный расчёт по заранее заданным весам академических показателей. " +
-                        "Её проще объяснить, но коэффициенты не обучаются на данных.";
+                        "Экспертная формула использует заранее заданные веса. Её расчёт проще объяснить, " +
+                        "но коэффициенты не обучаются на данных.";
                     break;
 
                 case (int)PredictionAlgorithm.SDCA:
                     lblAlgorithmDescription.Text =
-                        "SDCA: линейная регрессия ML.NET. Подбирает коэффициенты по синтетическим обучающим данным " +
-                        "и описывает преимущественно линейные зависимости.";
+                        "SDCA — линейная регрессия ML.NET. Подбирает коэффициенты по обучающим данным " +
+                        "и подходит прежде всего для линейных зависимостей.";
                     break;
 
                 case (int)PredictionAlgorithm.FastForest:
                     lblAlgorithmDescription.Text =
-                        "FastForest: ансамбль деревьев решений ML.NET. Может учитывать нелинейные зависимости и " +
-                        "взаимодействия признаков, но сложнее для непосредственной интерпретации.";
+                        "FastForest — ансамбль деревьев решений. Может учитывать нелинейные зависимости " +
+                        "и взаимодействия признаков, но сложнее для непосредственной интерпретации.";
                     break;
 
                 default:
                     lblAlgorithmDescription.Text = "Выберите один из трёх способов расчёта.";
                     break;
+            }
+
+            if (_algorithmChoiceButtons != null)
+            {
+                for (int i = 0; i < _algorithmChoiceButtons.Length; i++)
+                {
+                    Button choice = _algorithmChoiceButtons[i];
+                    if (choice == null) continue;
+
+                    bool selected = i == cmbPredictionAlgorithm.SelectedIndex;
+                    choice.BackColor = selected ? AccentBlue : BgCard;
+                    choice.ForeColor = selected ? Color.White : TextPrimary;
+                    choice.FlatAppearance.BorderColor = selected ? AccentBlue : BorderColor;
+                    choice.FlatAppearance.BorderSize = selected ? 2 : 1;
+                    choice.FlatAppearance.MouseOverBackColor = selected
+                        ? AccentBlue
+                        : (_isDarkTheme ? Color.FromArgb(27, 43, 74) : Color.FromArgb(235, 242, 252));
+                    choice.FlatAppearance.MouseDownBackColor = selected
+                        ? AccentBlue
+                        : (_isDarkTheme ? Color.FromArgb(38, 58, 96) : Color.FromArgb(220, 232, 249));
+                    choice.Invalidate();
+                }
             }
 
             lblAlgorithmDescription.Invalidate();
@@ -2698,6 +2830,9 @@ namespace StudentPerformancePredictor
                 ApplyThemeToControls(pg);
             }
 
+            UpdateAlgorithmDescription();
+            SetInputOptionalExpanded(_inputOptionalExpanded);
+
             if (lblStatus != null) lblStatus.ForeColor = TextSecond;
             InvalidateDashboardCharts();
             if (_lastAcademicExperimentResult != null)
@@ -3012,6 +3147,9 @@ namespace StudentPerformancePredictor
             chkUseSleepHours.Checked = rec.UseSleepHours;
             chkUseFamilySupport.Checked = rec.UseFamilySupport;
             chkUseMotivation.Checked = rec.UseMotivation;
+            SetInputOptionalExpanded(
+                rec.UseConferences || rec.UseSocialActivity || rec.UseSleepHours ||
+                rec.UseFamilySupport || rec.UseMotivation);
             cmbPredictionAlgorithm.SelectedIndex = (int)rec.Algorithm;
             UpdateAttendancePreview();
 
@@ -3042,7 +3180,7 @@ namespace StudentPerformancePredictor
         {
             _editingId = -1;
             lblEditMode.Visible = false;
-            btnPredict.Text = "  🔍   Рассчитать прогноз";
+            btnPredict.Text = "  Рассчитать и сохранить прогноз";
 
             if (btnCancelEdit != null)
                 btnCancelEdit.Visible = false;
