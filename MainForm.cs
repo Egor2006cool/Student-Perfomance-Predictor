@@ -4831,4 +4831,418 @@ namespace StudentPerformancePredictor
             if (lblStatus != null) lblStatus.Text = text;
         }
     }
+
+
+    // Локальный HTTP-сервис браузерного прогнозирования. Он слушает только loopback,
+    // поэтому не требует URLACL и не принимает запросы из локальной сети.
+    internal sealed class LocalWebPredictionServer : IDisposable
+    {
+        private readonly Func<MLService> _modelProvider;
+        private readonly RecommendationService _recommendationService;
+        private TcpListener _listener;
+        private CancellationTokenSource _stopToken;
+
+        public LocalWebPredictionServer(Func<MLService> modelProvider, RecommendationService recommendationService)
+        {
+            if (modelProvider == null) throw new ArgumentNullException("modelProvider");
+            if (recommendationService == null) throw new ArgumentNullException("recommendationService");
+            _modelProvider = modelProvider;
+            _recommendationService = recommendationService;
+        }
+
+        public bool IsRunning { get; private set; }
+        public int Port { get; private set; }
+        public string Address { get { return IsRunning ? "http://127.0.0.1:" + Port + "/" : string.Empty; } }
+
+        public void Start()
+        {
+            if (IsRunning) return;
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start(8);
+            _listener = listener;
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+            _stopToken = new CancellationTokenSource();
+            IsRunning = true;
+            Task.Run(() => AcceptLoopAsync(listener, _stopToken.Token));
+        }
+
+        public void Stop()
+        {
+            IsRunning = false;
+            CancellationTokenSource cts = _stopToken;
+            _stopToken = null;
+            if (cts != null) { try { cts.Cancel(); } catch { } }
+            TcpListener listener = _listener;
+            _listener = null;
+            if (listener != null) { try { listener.Stop(); } catch { } }
+            if (cts != null) cts.Dispose();
+            Port = 0;
+        }
+
+        public void Dispose() { Stop(); }
+
+        private async Task AcceptLoopAsync(TcpListener listener, CancellationToken token)
+        {
+            while (!token.IsCancellationRequested)
+            {
+                TcpClient client = null;
+                try
+                {
+                    client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    Task.Run(() => HandleClientAsync(client));
+                }
+                catch (ObjectDisposedException) { break; }
+                catch (SocketException) { if (token.IsCancellationRequested) break; if (client != null) client.Close(); }
+                catch { if (client != null) client.Close(); if (token.IsCancellationRequested) break; }
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            using (NetworkStream stream = client.GetStream())
+            {
+                try
+                {
+                    RequestData request = await ReadRequestAsync(stream).ConfigureAwait(false);
+                    if (!IsAllowedRequest(request))
+                    {
+                        await WriteResponseAsync(stream, 403, "application/json; charset=utf-8",
+                            Serialize(new { status = "error", error = "Доступ разрешён только с локального адреса." })).ConfigureAwait(false);
+                        return;
+                    }
+
+                    string path = request.Path.Split('?')[0];
+                    if (request.Method == "GET" && (path == "/" || path == "/index.html"))
+                    {
+                        await WriteResponseAsync(stream, 200, "text/html; charset=utf-8", BuildHtml()).ConfigureAwait(false);
+                        return;
+                    }
+                    if (request.Method == "GET" && path == "/health")
+                    {
+                        await WriteResponseAsync(stream, 200, "application/json; charset=utf-8",
+                            Serialize(new { status = "ok", localOnly = true })).ConfigureAwait(false);
+                        return;
+                    }
+                    if (request.Method == "POST" && path == "/api/predict")
+                    {
+                        try
+                        {
+                            WebPredictionRequest payload = Newtonsoft.Json.JsonConvert.DeserializeObject<WebPredictionRequest>(
+                                Encoding.UTF8.GetString(request.Body ?? new byte[0]));
+                            await WriteResponseAsync(stream, 200, "application/json; charset=utf-8",
+                                Serialize(CreatePredictionResponse(payload))).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            await WriteResponseAsync(stream, 400, "application/json; charset=utf-8",
+                                Serialize(new { status = "error", error = ex.Message })).ConfigureAwait(false);
+                        }
+                        return;
+                    }
+
+                    int status = request.Method == "GET" || request.Method == "POST" ? 404 : 405;
+                    await WriteResponseAsync(stream, status, "application/json; charset=utf-8",
+                        Serialize(new { status = "error", error = "Запрашиваемый адрес не найден." })).ConfigureAwait(false);
+                }
+                catch (InvalidDataException ex)
+                {
+                    try
+                    {
+                        await WriteResponseAsync(stream, 400, "application/json; charset=utf-8",
+                            Serialize(new { status = "error", error = ex.Message })).ConfigureAwait(false);
+                    }
+                    catch { }
+                }
+                catch { }
+            }
+        }
+
+        private bool IsAllowedRequest(RequestData request)
+        {
+            if (request == null) return false;
+            string host;
+            if (!request.Headers.TryGetValue("Host", out host) ||
+                !string.Equals(host, "127.0.0.1:" + Port, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            string origin;
+            if (request.Headers.TryGetValue("Origin", out origin))
+            {
+                Uri uri;
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out uri) ||
+                    uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port != Port)
+                    return false;
+            }
+            return true;
+        }
+
+        private object CreatePredictionResponse(WebPredictionRequest request)
+        {
+            if (request == null) throw new ArgumentException("Не удалось прочитать данные формы.");
+            if (request.TotalClasses <= 0 || request.TotalClasses > 10000)
+                throw new ArgumentOutOfRangeException("TotalClasses", "Количество занятий должно быть от 1 до 10000.");
+            ValidateRange(request.Absences, 0, request.TotalClasses, "Количество пропусков");
+            ValidateRange(request.CurrentAverageGrade, 0, 10, "Текущая средняя оценка");
+            ValidateRange(request.AssignmentCompletion, 0, 100, "Выполнение заданий");
+            ValidateRange(request.OnTimeCompletion, 0, 100, "Выполнение в срок");
+            if (request.HasPreviousFinalGrade) ValidateRange(request.PreviousGrade, 0, 10, "Предыдущая оценка");
+            if (request.UseConferences) ValidateRange(request.Conferences, 0, 5, "Научные конференции");
+            if (request.UseSocialActivity) ValidateRange(request.SocialActivity, 0, 20, "Общественная деятельность");
+            if (request.UseSleepHours) ValidateRange(request.SleepHours, 0, 12, "Сон");
+            if (request.UseFamilySupport) ValidateRange(request.FamilySupport, 0, 10, "Поддержка семьи");
+            if (request.UseMotivation) ValidateRange(request.Motivation, 0, 10, "Мотивация");
+
+            PredictionAlgorithm algorithm;
+            switch ((request.Algorithm ?? "SDCA").Trim().ToUpperInvariant())
+            {
+                case "EXPERTFORMULA":
+                case "EXPERT": algorithm = PredictionAlgorithm.ExpertFormula; break;
+                case "SDCA": algorithm = PredictionAlgorithm.SDCA; break;
+                case "FASTFOREST": algorithm = PredictionAlgorithm.FastForest; break;
+                default: throw new ArgumentException("Выберите экспертную формулу, SDCA или FastForest.");
+            }
+
+            var student = new StudentInput
+            {
+                StudentName = string.IsNullOrWhiteSpace(request.StudentName) ? "Студент (веб)" : request.StudentName.Trim(),
+                TotalClasses = request.TotalClasses,
+                Absences = request.Absences,
+                CurrentAverageGrade = request.CurrentAverageGrade,
+                AssignmentCompletion = request.AssignmentCompletion,
+                OnTimeCompletion = request.OnTimeCompletion,
+                HasPreviousFinalGrade = request.HasPreviousFinalGrade,
+                PreviousGrade = request.HasPreviousFinalGrade ? request.PreviousGrade : 0f,
+                Conferences = request.UseConferences ? request.Conferences : 0f,
+                SocialActivity = request.UseSocialActivity ? request.SocialActivity : 0f,
+                SleepHours = request.UseSleepHours ? request.SleepHours : 0f,
+                FamilySupport = request.UseFamilySupport ? request.FamilySupport : 0f,
+                Motivation = request.UseMotivation ? request.Motivation : 0f,
+                SelectedAlgorithm = algorithm,
+                Settings = new FieldSettings
+                {
+                    UsePreviousGrade = request.HasPreviousFinalGrade,
+                    UseAssignmentCompletion = true,
+                    UseOnTimeCompletion = true,
+                    UseConferences = request.UseConferences,
+                    UseSocialActivity = request.UseSocialActivity,
+                    UseSleepHours = request.UseSleepHours,
+                    UseFamilySupport = request.UseFamilySupport,
+                    UseMotivation = request.UseMotivation
+                }
+            };
+
+            MLService service = _modelProvider();
+            if (service == null) throw new InvalidOperationException("Рабочие модели ещё не готовы.");
+            PredictionResult result = service.Predict(student);
+            List<Recommendation> recommendations = _recommendationService.Analyze(student, result.PredictedGPA);
+
+            var items = new List<object>();
+            foreach (Recommendation item in recommendations)
+                items.Add(new { category = item.Category, text = item.Text, priority = item.Priority.ToString() });
+
+            string algorithmLabel = result.Algorithm == PredictionAlgorithm.ExpertFormula
+                ? "Экспертная формула"
+                : result.Algorithm == PredictionAlgorithm.SDCA
+                    ? "SDCA — линейная регрессия"
+                    : "FastForest";
+
+            return new
+            {
+                status = "success",
+                predictedGpa = result.PredictedGPA,
+                algorithm = algorithmLabel,
+                conclusion = _recommendationService.GetConclusion(result.PredictedGPA),
+                metrics = new { r2 = result.ModelR2, mae = result.ModelMAE, rmse = result.ModelRMSE },
+                recommendations = items,
+                notice = "Прогноз рассчитан локально. Данные веб-формы не сохранены в истории программы."
+            };
+        }
+
+        private static void ValidateRange(float value, float min, float max, string name)
+        {
+            if (float.IsNaN(value) || float.IsInfinity(value) || value < min || value > max)
+                throw new ArgumentOutOfRangeException(name, name + ": допустимый диапазон от " + min + " до " + max + ".");
+        }
+
+        private static async Task<RequestData> ReadRequestAsync(NetworkStream stream)
+        {
+            const int maxHeader = 16384;
+            const int maxBody = 65536;
+            byte[] one = new byte[1];
+            var bytes = new List<byte>();
+            int matched = 0;
+
+            while (bytes.Count < maxHeader)
+            {
+                int count = await stream.ReadAsync(one, 0, 1).ConfigureAwait(false);
+                if (count == 0) throw new InvalidDataException("Соединение закрыто до получения HTTP-запроса.");
+                byte b = one[0];
+                bytes.Add(b);
+                if (b == 13 && matched == 0) matched = 1;
+                else if (b == 10 && matched == 1) matched = 2;
+                else if (b == 13 && matched == 2) matched = 3;
+                else if (b == 10 && matched == 3) matched = 4;
+                else matched = b == 13 ? 1 : 0;
+                if (matched == 4) break;
+            }
+            if (matched != 4) throw new InvalidDataException("Заголовки HTTP-запроса слишком большие или некорректны.");
+
+            string[] lines = Encoding.ASCII.GetString(bytes.ToArray()).Split(new[] { "\r\n" }, StringSplitOptions.None);
+            string[] parts = lines[0].Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3) throw new InvalidDataException("Некорректная строка HTTP-запроса.");
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < lines.Length; i++)
+            {
+                int colon = lines[i].IndexOf(':');
+                if (colon > 0) headers[lines[i].Substring(0, colon).Trim()] = lines[i].Substring(colon + 1).Trim();
+            }
+
+            int length = 0;
+            string lengthText;
+            if (headers.TryGetValue("Content-Length", out lengthText) && !int.TryParse(lengthText, out length))
+                throw new InvalidDataException("Некорректный Content-Length.");
+            if (length < 0 || length > maxBody) throw new InvalidDataException("Тело HTTP-запроса превышает допустимый размер.");
+
+            byte[] body = new byte[length];
+            int offset = 0;
+            while (offset < length)
+            {
+                int count = await stream.ReadAsync(body, offset, length - offset).ConfigureAwait(false);
+                if (count == 0) throw new InvalidDataException("Тело HTTP-запроса получено не полностью.");
+                offset += count;
+            }
+
+            return new RequestData { Method = parts[0].ToUpperInvariant(), Path = parts[1], Headers = headers, Body = body };
+        }
+
+        private static async Task WriteResponseAsync(NetworkStream stream, int status, string contentType, string content)
+        {
+            string reason = status == 200 ? "OK" : status == 204 ? "No Content" :
+                status == 400 ? "Bad Request" : status == 403 ? "Forbidden" :
+                status == 404 ? "Not Found" : status == 405 ? "Method Not Allowed" : "Error";
+            byte[] body = Encoding.UTF8.GetBytes(content ?? string.Empty);
+            string header =
+                "HTTP/1.1 " + status + " " + reason + "\r\n" +
+                "Content-Type: " + contentType + "\r\n" +
+                "Content-Length: " + body.Length + "\r\n" +
+                "Connection: close\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "X-Content-Type-Options: nosniff\r\n" +
+                "X-Frame-Options: DENY\r\n" +
+                "Referrer-Policy: no-referrer\r\n" +
+                "Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";
+            byte[] head = Encoding.ASCII.GetBytes(header);
+            await stream.WriteAsync(head, 0, head.Length).ConfigureAwait(false);
+            if (body.Length > 0) await stream.WriteAsync(body, 0, body.Length).ConfigureAwait(false);
+            await stream.FlushAsync().ConfigureAwait(false);
+        }
+
+        private static string Serialize(object value)
+        {
+            return Newtonsoft.Json.JsonConvert.SerializeObject(value);
+        }
+
+        private static string BuildHtml()
+        {
+            return @"<!DOCTYPE html>
+<html lang=""ru""><head><meta charset=""utf-8""><meta name=""viewport"" content=""width=device-width, initial-scale=1"">
+<title>Прогноз успеваемости</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#17243a;font:15px/1.5 Segoe UI,Arial,sans-serif}
+header{background:#101d39;color:#fff;padding:22px max(22px,calc((100vw - 1060px)/2))}header small{display:block;color:#aab8d2}
+.wrap{max-width:1060px;margin:26px auto;padding:0 18px}.intro{color:#66758c}.layout{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,.7fr);gap:18px}
+.card{background:#fff;border:1px solid #e1e8f2;border-radius:16px;padding:22px;box-shadow:0 8px 26px rgba(23,36,58,.05)}
+h2{font-size:18px;margin:0 0 16px}.section{font-size:12px;letter-spacing:.07em;color:#63728b;font-weight:700;margin:22px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.field{min-width:0}.field.full{grid-column:1/-1}
+label{display:block;font-weight:600;font-size:13px;margin:0 0 6px}input,select{width:100%;height:42px;border:1px solid #ccd7e6;border-radius:9px;padding:8px 11px;font:inherit;background:#fff;color:#17243a}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:#66758c;margin-top:8px}.check input{width:16px;height:16px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}button{border:0;border-radius:10px;padding:12px 18px;font:600 14px Segoe UI,Arial,sans-serif;cursor:pointer;background:#275dff;color:#fff}
+button:disabled{opacity:.55;cursor:wait}.hint{font-size:12px;color:#66758c}.score{font-size:46px;font-weight:750;color:#275dff;line-height:1.15;margin:5px 0 8px}
+.pill{display:inline-block;background:#edf2ff;color:#3154ae;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}.metric{background:#f4f7fc;border-radius:10px;padding:10px}.metric b{display:block;font-size:18px}.metric span{font-size:11px;color:#66758c}
+#result{display:none}#recommendations{padding-left:18px}#recommendations li{margin:10px 0}.notice{font-size:12px;color:#66758c;border-top:1px solid #e1e8f2;padding-top:12px;margin-top:18px}
+#error{display:none;margin-top:14px;padding:12px;border-radius:9px;background:#fff0f0;color:#a52a35}
+@media(max-width:820px){.layout{grid-template-columns:1fr}}@media(max-width:540px){.grid{grid-template-columns:1fr}.field.full{grid-column:auto}.metrics{grid-template-columns:1fr}}
+</style></head>
+<body><header><strong>Student Performance Predictor</strong><small>Локальное интерактивное прогнозирование успеваемости</small></header>
+<main class=""wrap""><p class=""intro"">Заполните учебные показатели и выберите алгоритм. Используется та же рабочая модель, что и в настольной программе.</p>
+<div class=""layout""><section class=""card""><h2>Данные студента</h2><form id=""predictionForm""><div class=""grid"">
+<div class=""field full""><label for=""studentName"">Имя или обезличенный ID (необязательно)</label><input id=""studentName"" maxlength=""100"" placeholder=""Например, Студент 01""></div>
+<div class=""field""><label for=""totalClasses"">Всего занятий</label><input id=""totalClasses"" type=""number"" min=""1"" max=""10000"" step=""1"" value=""60"" required></div>
+<div class=""field""><label for=""absences"">Пропуски</label><input id=""absences"" type=""number"" min=""0"" step=""1"" value=""5"" required></div>
+<div class=""field""><label>Посещаемость</label><input id=""attendance"" value=""91.7%"" readonly><div class=""hint"">Рассчитывается автоматически</div></div>
+<div class=""field""><label for=""currentAverageGrade"">Текущая средняя оценка (0–10)</label><input id=""currentAverageGrade"" type=""number"" min=""0"" max=""10"" step=""0.1"" value=""7.5"" required></div>
+<div class=""field""><label for=""assignmentCompletion"">Выполнение заданий (%)</label><input id=""assignmentCompletion"" type=""number"" min=""0"" max=""100"" step=""1"" value=""90"" required></div>
+<div class=""field""><label for=""onTimeCompletion"">Выполнение в срок (%)</label><input id=""onTimeCompletion"" type=""number"" min=""0"" max=""100"" step=""1"" value=""85"" required></div>
+<div class=""field full""><label class=""check""><input id=""hasPreviousFinalGrade"" type=""checkbox"" checked> Есть предыдущая итоговая оценка</label><input id=""previousGrade"" type=""number"" min=""0"" max=""10"" step=""0.1"" value=""8.0""></div>
+</div><div class=""section"">Дополнительные сведения для рекомендаций</div><div class=""grid"">
+<div class=""field""><label class=""check""><input id=""useConferences"" type=""checkbox""> Научные конференции</label><input id=""conferences"" type=""number"" min=""0"" max=""5"" step=""1"" value=""0"" disabled></div>
+<div class=""field""><label class=""check""><input id=""useSocialActivity"" type=""checkbox""> Общественная деятельность</label><input id=""socialActivity"" type=""number"" min=""0"" max=""20"" step=""1"" value=""0"" disabled></div>
+<div class=""field""><label class=""check""><input id=""useSleepHours"" type=""checkbox""> Сон (ч/сутки)</label><input id=""sleepHours"" type=""number"" min=""0"" max=""12"" step=""0.5"" value=""7"" disabled></div>
+<div class=""field""><label class=""check""><input id=""useFamilySupport"" type=""checkbox""> Поддержка семьи (0–10)</label><input id=""familySupport"" type=""number"" min=""0"" max=""10"" step=""1"" value=""5"" disabled></div>
+<div class=""field""><label class=""check""><input id=""useMotivation"" type=""checkbox""> Мотивация (0–10)</label><input id=""motivation"" type=""number"" min=""0"" max=""10"" step=""1"" value=""5"" disabled></div>
+<div class=""field""><label for=""algorithm"">Алгоритм прогнозирования</label><select id=""algorithm""><option value=""SDCA"" selected>SDCA — линейная регрессия</option><option value=""ExpertFormula"">Экспертная формула</option><option value=""FastForest"">FastForest — деревья решений</option></select></div>
+</div><div class=""actions""><button id=""submitButton"" type=""submit"">Получить прогноз</button><button type=""reset"" style=""background:#e8edf5;color:#27364e"">Сбросить форму</button></div><div id=""error"" role=""alert""></div></form></section>
+<aside class=""card""><h2>Результат прогнозирования</h2><div id=""placeholder"" class=""hint"">После отправки формы здесь появятся прогноз, метрики выбранного метода и рекомендации.</div><div id=""result"">
+<span class=""pill"" id=""algorithmLabel""></span><div class=""score"" id=""predictedGpa"">—</div><div id=""conclusion""></div>
+<div class=""metrics""><div class=""metric""><b id=""r2"">—</b><span>R² модели</span></div><div class=""metric""><b id=""mae"">—</b><span>MAE, баллы</span></div><div class=""metric""><b id=""rmse"">—</b><span>RMSE, баллы</span></div></div>
+<h2>Рекомендации</h2><ul id=""recommendations""></ul><div class=""notice"" id=""notice""></div></div></aside></div></main>
+<script>
+const form=document.getElementById('predictionForm'),get=id=>document.getElementById(id),num=id=>Number(get(id).value);
+function refreshAttendance(){const t=num('totalClasses'),a=num('absences');get('attendance').value=t>0&&a>=0&&a<=t?((t-a)/t*100).toFixed(1)+'%':'—';}
+get('totalClasses').addEventListener('input',refreshAttendance);get('absences').addEventListener('input',refreshAttendance);
+function toggle(c,i){get(c).addEventListener('change',()=>get(i).disabled=!get(c).checked);}
+toggle('hasPreviousFinalGrade','previousGrade');toggle('useConferences','conferences');toggle('useSocialActivity','socialActivity');toggle('useSleepHours','sleepHours');toggle('useFamilySupport','familySupport');toggle('useMotivation','motivation');
+form.addEventListener('reset',()=>setTimeout(refreshAttendance,0));
+form.addEventListener('submit',async e=>{e.preventDefault();get('error').style.display='none';get('result').style.display='none';get('placeholder').style.display='block';
+const b=get('submitButton');b.disabled=true;b.textContent='Расчёт...';
+const p={studentName:get('studentName').value,totalClasses:num('totalClasses'),absences:num('absences'),currentAverageGrade:num('currentAverageGrade'),assignmentCompletion:num('assignmentCompletion'),onTimeCompletion:num('onTimeCompletion'),hasPreviousFinalGrade:get('hasPreviousFinalGrade').checked,previousGrade:num('previousGrade'),useConferences:get('useConferences').checked,conferences:num('conferences'),useSocialActivity:get('useSocialActivity').checked,socialActivity:num('socialActivity'),useSleepHours:get('useSleepHours').checked,sleepHours:num('sleepHours'),useFamilySupport:get('useFamilySupport').checked,familySupport:num('familySupport'),useMotivation:get('useMotivation').checked,motivation:num('motivation'),algorithm:get('algorithm').value};
+try{const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)}),d=await r.json();if(!r.ok||d.status!=='success')throw new Error(d.error||'Не удалось рассчитать прогноз.');
+get('placeholder').style.display='none';get('result').style.display='block';get('algorithmLabel').textContent=d.algorithm;get('predictedGpa').textContent=Number(d.predictedGpa).toFixed(2)+'/10';get('conclusion').textContent=d.conclusion||'';get('r2').textContent=Number(d.metrics.r2).toFixed(4);get('mae').textContent=Number(d.metrics.mae).toFixed(4);get('rmse').textContent=Number(d.metrics.rmse).toFixed(4);
+const list=get('recommendations');list.replaceChildren();if(d.recommendations.length===0){const li=document.createElement('li');li.textContent='Отдельные рекомендации по заданным показателям не сформированы.';list.appendChild(li);}
+d.recommendations.forEach(x=>{const li=document.createElement('li'),b=document.createElement('strong');b.textContent=x.category+': ';li.appendChild(b);li.appendChild(document.createTextNode(x.text));list.appendChild(li);});get('notice').textContent=d.notice;
+}catch(ex){get('error').textContent=ex.message;get('error').style.display='block';}finally{b.disabled=false;b.textContent='Получить прогноз';}});
+refreshAttendance();
+</script></body></html>";
+        }
+
+        private static string Serialize(object value)
+        {
+            return Newtonsoft.Json.JsonConvert.SerializeObject(value);
+        }
+
+        private sealed class RequestData
+        {
+            public string Method { get; set; }
+            public string Path { get; set; }
+            public Dictionary<string, string> Headers { get; set; }
+            public byte[] Body { get; set; }
+        }
+
+        private sealed class WebPredictionRequest
+        {
+            public string StudentName { get; set; }
+            public int TotalClasses { get; set; }
+            public float Absences { get; set; }
+            public float CurrentAverageGrade { get; set; }
+            public float AssignmentCompletion { get; set; }
+            public float OnTimeCompletion { get; set; }
+            public bool HasPreviousFinalGrade { get; set; }
+            public float PreviousGrade { get; set; }
+            public bool UseConferences { get; set; }
+            public float Conferences { get; set; }
+            public bool UseSocialActivity { get; set; }
+            public float SocialActivity { get; set; }
+            public bool UseSleepHours { get; set; }
+            public float SleepHours { get; set; }
+            public bool UseFamilySupport { get; set; }
+            public float FamilySupport { get; set; }
+            public bool UseMotivation { get; set; }
+            public float Motivation { get; set; }
+            public string Algorithm { get; set; }
+        }
+    }
+
 }
