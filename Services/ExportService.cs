@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Globalization;
 using ClosedXML.Excel;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf;
@@ -171,7 +172,7 @@ namespace StudentPerformancePredictor.Services
 
                 int forecastRow = firstDataRow + dataRows.Count + 1;
                 ws.Cell(forecastRow, 1).Value = "ПРОГНОЗИРУЕМЫЙ БАЛЛ (ИЗ 10)";
-                ws.Cell(forecastRow, 2).Value = (double)result.PredictedGPA;
+                ws.Cell(forecastRow, 2).Value = GetExcelDisplayPredictedGpa(result.PredictedGPA);
                 ws.Cell(forecastRow, 2).Style.NumberFormat.Format = "0.0";
                 ws.Cell(forecastRow, 1).Style.Font.Bold = true;
                 ws.Cell(forecastRow, 2).Style.Font.Bold = true;
@@ -342,7 +343,7 @@ namespace StudentPerformancePredictor.Services
             gfx.DrawRectangle(new XSolidBrush(gpaColor), x - 5, y - 4, w + 10, 59);
             gfx.DrawString("Прогнозируемый балл  ·  " + GetAlgorithmName(result.Algorithm), fontBold, XBrushes.Black,
                 new XRect(x, y, w, 14), XStringFormats.TopLeft);
-            gfx.DrawString(result.PredictedGPA.ToString("0.0") + " / 10",
+            gfx.DrawString(FormatPredictedGpa(result.PredictedGPA) + " / 10",
                 fontGpa, XBrushes.Black,
                 new XRect(x, y + 15, w, 34), XStringFormats.TopLeft);
             y += 68;
@@ -690,6 +691,20 @@ namespace StudentPerformancePredictor.Services
             string directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
             if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
+        }
+
+        // Оба формата используют одну и ту же строку округления. Для Excel
+        // она также преобразуется обратно в число, чтобы формат ячейки не
+        // округлял исходное двоичное float-значение иначе, чем PDF.
+        private static string FormatPredictedGpa(float predictedGpa)
+        {
+            return predictedGpa.ToString("0.0", CultureInfo.CurrentCulture);
+        }
+
+        private static double GetExcelDisplayPredictedGpa(float predictedGpa)
+        {
+            return double.Parse(
+                FormatPredictedGpa(predictedGpa), CultureInfo.CurrentCulture);
         }
 
         private static string SafeStudentName(StudentInput student)
