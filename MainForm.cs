@@ -4924,6 +4924,12 @@ namespace StudentPerformancePredictor
                             Serialize(new { status = "ok", localOnly = true })).ConfigureAwait(false);
                         return;
                     }
+                    if (request.Method == "GET" && path == "/favicon.ico")
+                    {
+                        await WriteResponseAsync(stream, 204, "text/plain; charset=utf-8", string.Empty)
+                            .ConfigureAwait(false);
+                        return;
+                    }
                     if (request.Method == "POST" && path == "/api/predict")
                     {
                         try
@@ -5055,7 +5061,7 @@ namespace StudentPerformancePredictor
                 conclusion = _recommendationService.GetConclusion(result.PredictedGPA),
                 metrics = new { r2 = result.ModelR2, mae = result.ModelMAE, rmse = result.ModelRMSE },
                 recommendations = items,
-                notice = "Прогноз рассчитан локально. Данные веб-формы не сохранены в истории программы."
+                notice = "Метрики R², MAE и RMSE рассчитаны на тестовой выборке синтетических данных и не являются оценкой точности для этого студента. Данные веб-формы не сохраняются в SQLite и не добавляются в историю."
             };
         }
 
