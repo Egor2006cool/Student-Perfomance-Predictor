@@ -5201,7 +5201,12 @@ function refreshAttendance(){const t=num('totalClasses'),a=num('absences');get('
 get('totalClasses').addEventListener('input',refreshAttendance);get('absences').addEventListener('input',refreshAttendance);
 function toggle(c,i){get(c).addEventListener('change',()=>get(i).disabled=!get(c).checked);}
 toggle('hasPreviousFinalGrade','previousGrade');toggle('useConferences','conferences');toggle('useSocialActivity','socialActivity');toggle('useSleepHours','sleepHours');toggle('useFamilySupport','familySupport');toggle('useMotivation','motivation');
-form.addEventListener('reset',()=>setTimeout(refreshAttendance,0));
+form.addEventListener('reset',()=>setTimeout(()=>{
+ refreshAttendance();
+ ['hasPreviousFinalGrade:previousGrade','useConferences:conferences','useSocialActivity:socialActivity','useSleepHours:sleepHours','useFamilySupport:familySupport','useMotivation:motivation'].forEach(pair=>{
+  const parts=pair.split(':');get(parts[1]).disabled=!get(parts[0]).checked;
+ });
+},0));
 form.addEventListener('submit',async e=>{e.preventDefault();get('error').style.display='none';get('result').style.display='none';get('placeholder').style.display='block';
 const b=get('submitButton');b.disabled=true;b.textContent='Расчёт...';
 const p={studentName:get('studentName').value,totalClasses:num('totalClasses'),absences:num('absences'),currentAverageGrade:num('currentAverageGrade'),assignmentCompletion:num('assignmentCompletion'),onTimeCompletion:num('onTimeCompletion'),hasPreviousFinalGrade:get('hasPreviousFinalGrade').checked,previousGrade:num('previousGrade'),useConferences:get('useConferences').checked,conferences:num('conferences'),useSocialActivity:get('useSocialActivity').checked,socialActivity:num('socialActivity'),useSleepHours:get('useSleepHours').checked,sleepHours:num('sleepHours'),useFamilySupport:get('useFamilySupport').checked,familySupport:num('familySupport'),useMotivation:get('useMotivation').checked,motivation:num('motivation'),algorithm:get('algorithm').value};
