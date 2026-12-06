@@ -1,5 +1,6 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
@@ -14,6 +15,7 @@ namespace StudentPerformancePredictor.Services
         private const int SplitSeed = AcademicModelConfiguration.DefaultSplitSeed;
 
         private readonly MLContext _mlContext;
+        private readonly MLModelCacheService _modelCacheService;
 
         private ITransformer _sdcaModel;
         private ITransformer _fastForestModel;
@@ -36,10 +38,22 @@ namespace StudentPerformancePredictor.Services
 
         public PredictionAlgorithm LastUsedAlgorithm { get; private set; }
 
-        public MLService()
+        public bool ModelsLoadedFromCache { get; private set; }
+        public bool ModelCacheSaved { get; private set; }
+        public string ModelCacheDirectoryPath { get { return _modelCacheService.CacheDirectoryPath; } }
+        public string InitializationStatus { get; private set; }
+        public string InitializationDetails { get; private set; }
+
+        public MLService() : this(false)
+        {
+        }
+
+        // forceRetrain=true вызывается только по явной команде пользователя.
+        public MLService(bool forceRetrain)
         {
             _mlContext = new MLContext(seed: SplitSeed);
-            TrainModels();
+            _modelCacheService = new MLModelCacheService();
+            TrainModels(forceRetrain);
         }
 
         /// <summary>
@@ -162,10 +176,10 @@ namespace StudentPerformancePredictor.Services
             };
         }
 
-        private void TrainModels()
+        private void TrainModels(bool forceRetrain)
         {
-            // Рабочая модель использует тот же генератор и нелинейный сценарий,
-            // которые применяются в исследовательских экспериментах.
+            // Рабочие модели обучаются только на воспроизводимой синтетической выборке.
+            // Данные студентов из SQLite в обучение не передаются.
             SyntheticAcademicDataOptions generatorOptions = new SyntheticAcademicDataOptions
             {
                 RecordCount = TrainingRecordCount,
@@ -178,24 +192,109 @@ namespace StudentPerformancePredictor.Services
             List<AcademicObservation> observations =
                 new SyntheticAcademicDataGenerator(generatorOptions).Generate();
 
-            // Используем ту же модель наблюдения, что и в экспериментальных сервисах.
-            // Это исключает отдельный DTO и ручное копирование признаков.
             IDataView dataView = _mlContext.Data.LoadFromEnumerable(observations);
             var split = _mlContext.Data.TrainTestSplit(
                 dataView,
                 testFraction: AcademicModelConfiguration.DefaultTestFraction,
                 seed: SplitSeed);
 
-            // SDCA использует нормализацию Mean-Variance.
-            // Параметры преобразования обучаются только на тренировочной части.
+            _expertFormulaMetrics = EvaluateExpertFormula(split.TestSet);
+
+            bool loaded = false;
+            string loadIssue = null;
+            string saveIssue = null;
+
+            if (!forceRetrain)
+            {
+                if (_modelCacheService.TryLoad(
+                    _mlContext, out _sdcaModel, out _fastForestModel))
+                {
+                    try
+                    {
+                        InitializePredictionEngines();
+                        ValidateLoadedModels(observations[0]);
+                        loaded = true;
+                        ModelsLoadedFromCache = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        loadIssue = "Сохранённые модели не прошли контрольную проверку (" +
+                            ex.GetType().Name + ").";
+                        ClearModelReferences();
+                    }
+                }
+                else
+                {
+                    loadIssue = _modelCacheService.LastLoadIssue;
+                }
+            }
+
+            if (!loaded)
+            {
+                TrainModelsFromTrainingSet(split.TrainSet);
+                InitializePredictionEngines();
+
+                try
+                {
+                    _modelCacheService.Save(
+                        _mlContext, _sdcaModel, _fastForestModel, dataView.Schema);
+                    ModelCacheSaved = true;
+                }
+                catch (Exception ex)
+                {
+                    saveIssue = ex.GetType().Name + ": " + ex.Message;
+                    ModelCacheSaved = false;
+                }
+            }
+
+            // При загрузке из кэша метрики пересчитываются на той же фиксированной
+            // синтетической тестовой выборке, поэтому они сопоставимы с прежними.
+            _sdcaMetrics = EvaluateRegressionModel(_sdcaPredictionEngine, split.TestSet);
+            _fastForestMetrics = EvaluateRegressionModel(_fastForestPredictionEngine, split.TestSet);
+
+            ApplyMetrics(_sdcaMetrics);
+            LastUsedAlgorithm = PredictionAlgorithm.SDCA;
+
+            if (loaded)
+            {
+                InitializationStatus = "✅ Модели загружены из кэша";
+                InitializationDetails =
+                    "Обе ML.NET-модели загружены из локального кэша. Контрольные метрики " +
+                    "заново рассчитаны на стандартной тестовой части синтетической выборки.";
+            }
+            else if (ModelCacheSaved)
+            {
+                InitializationStatus = forceRetrain
+                    ? "✅ Модели переобучены и сохранены"
+                    : "✅ Модели обучены и сохранены";
+                InitializationDetails =
+                    "SDCA и FastForest обучены на стандартной синтетической выборке и сохранены " +
+                    "в локальный кэш. Записи студентов из базы данных не использовались.";
+            }
+            else
+            {
+                InitializationStatus = "⚠️ Модели обучены, кэш не сохранён";
+                InitializationDetails =
+                    "Прогнозирование доступно в текущем сеансе, но при следующем запуске " +
+                    "модели придётся обучить заново. Причина: " +
+                    (saveIssue ?? "не удалось записать файлы кэша.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(loadIssue) && !forceRetrain)
+                InitializationDetails += Environment.NewLine +
+                    "Причина повторного обучения: " + loadIssue;
+        }
+
+        private void TrainModelsFromTrainingSet(IDataView trainingSet)
+        {
+            // Нормализация SDCA обучается только на тренировочной части.
             var sdcaFeaturePipeline = _mlContext.Transforms
                 .Concatenate("Features", AcademicModelConfiguration.GetFeatureColumnNames())
                 .Append(_mlContext.Transforms.NormalizeMeanVariance("Features"));
 
-            ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(split.TrainSet);
-            IDataView sdcaTrainFeatures = sdcaFeatureTransformer.Transform(split.TrainSet);
+            ITransformer sdcaFeatureTransformer = sdcaFeaturePipeline.Fit(trainingSet);
+            IDataView sdcaTrainFeatures = sdcaFeatureTransformer.Transform(trainingSet);
 
-            // Те же настройки воспроизводимости, что и в экспериментальной проверке.
             SdcaRegressionTrainer.Options sdcaOptions = new SdcaRegressionTrainer.Options
             {
                 LabelColumnName = "Label",
@@ -207,18 +306,17 @@ namespace StudentPerformancePredictor.Services
             };
 
             var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(sdcaOptions);
-
             RegressionPredictionTransformer<LinearRegressionModelParameters> sdcaPredictor =
                 sdcaTrainer.Fit(sdcaTrainFeatures);
             _sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
 
-            // FastForest обучается на исходных числовых признаках без нормализации.
-            var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate("Features", AcademicModelConfiguration.GetFeatureColumnNames());
-
+            // FastForest использует исходные признаки без нормализации.
+            var fastForestFeaturePipeline = _mlContext.Transforms.Concatenate(
+                "Features", AcademicModelConfiguration.GetFeatureColumnNames());
             ITransformer fastForestFeatureTransformer =
-                fastForestFeaturePipeline.Fit(split.TrainSet);
-            IDataView fastForestTrainFeatures =
-                fastForestFeatureTransformer.Transform(split.TrainSet);
+                fastForestFeaturePipeline.Fit(trainingSet);
+            IDataView forestTrainFeatures =
+                fastForestFeatureTransformer.Transform(trainingSet);
 
             var fastForestTrainer = _mlContext.Regression.Trainers.FastForest(
                 labelColumnName: "Label",
@@ -227,27 +325,43 @@ namespace StudentPerformancePredictor.Services
                 numberOfLeaves: AcademicModelConfiguration.FastForestNumberOfLeaves,
                 minimumExampleCountPerLeaf: AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf);
 
-            RegressionPredictionTransformer<FastForestRegressionModelParameters> fastForestPredictor =
-                fastForestTrainer.Fit(fastForestTrainFeatures);
-            _fastForestModel = fastForestFeatureTransformer.Append(fastForestPredictor);
+            RegressionPredictionTransformer<FastForestRegressionModelParameters> forestPredictor =
+                fastForestTrainer.Fit(forestTrainFeatures);
+            _fastForestModel = fastForestFeatureTransformer.Append(forestPredictor);
+        }
+
+        private void InitializePredictionEngines()
+        {
+            if (_sdcaModel == null || _fastForestModel == null)
+                throw new InvalidDataException("Не найдены обе рабочие ML.NET-модели.");
 
             _sdcaPredictionEngine = _mlContext.Model.CreatePredictionEngine<
-                AcademicObservation,
-                AcademicPrediction>(_sdcaModel);
-
+                AcademicObservation, AcademicPrediction>(_sdcaModel);
             _fastForestPredictionEngine = _mlContext.Model.CreatePredictionEngine<
-                AcademicObservation,
-                AcademicPrediction>(_fastForestModel);
+                AcademicObservation, AcademicPrediction>(_fastForestModel);
+        }
 
-            // Все три метода оцениваются на одной тестовой выборке.
-            // Метрики ML-моделей рассчитываются после ограничения прогноза диапазоном 0..10,
-            // как и прогноз, возвращаемый пользователю.
-            _sdcaMetrics = EvaluateRegressionModel(_sdcaPredictionEngine, split.TestSet);
-            _fastForestMetrics = EvaluateRegressionModel(_fastForestPredictionEngine, split.TestSet);
-            _expertFormulaMetrics = EvaluateExpertFormula(split.TestSet);
+        private void ValidateLoadedModels(AcademicObservation probe)
+        {
+            if (probe == null)
+                throw new InvalidDataException("Нет контрольной записи для проверки моделей.");
 
-            ApplyMetrics(_sdcaMetrics);
-            LastUsedAlgorithm = PredictionAlgorithm.SDCA;
+            float sdca = _sdcaPredictionEngine.Predict(probe).PredictedFinalGrade;
+            float forest = _fastForestPredictionEngine.Predict(probe).PredictedFinalGrade;
+
+            if (float.IsNaN(sdca) || float.IsInfinity(sdca) ||
+                float.IsNaN(forest) || float.IsInfinity(forest))
+            {
+                throw new InvalidDataException("Контрольный прогноз модели не является конечным числом.");
+            }
+        }
+
+        private void ClearModelReferences()
+        {
+            _sdcaModel = null;
+            _fastForestModel = null;
+            _sdcaPredictionEngine = null;
+            _fastForestPredictionEngine = null;
         }
 
         private ModelMetrics EvaluateRegressionModel(

@@ -255,6 +255,8 @@
     <Compile Include="Services\ActualForecastEvaluationService.cs" />
     <Compile Include="Services\DatabaseService.cs" />
     <Compile Include="Services\ExportService.cs" />
+    <Compile Include="Services\MLModelCacheService.cs" />
+    <Compile Include="Services\StudentNameProtector.cs" />
     <Compile Include="Services\MLService.cs" />
     <Compile Include="Services\PairedForecastEvaluationService.cs" />
     <Compile Include="Services\SyntheticAcademicDataGenerator.cs" />
@@ -283,6 +285,7 @@
     <None Include="App.config" />
     <None Include="AcademicDataModel.md" />
     <None Include="PROJECT_STATUS.md" />
+    <None Include="DATA_PRIVACY.md" />
   </ItemGroup>
   <ItemGroup />
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

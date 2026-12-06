@@ -1,9 +1,10 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Windows.Forms;
+using System.Threading.Tasks;
 using StudentPerformancePredictor.Models;
 using StudentPerformancePredictor.Services;
 
@@ -98,6 +99,7 @@ namespace StudentPerformancePredictor
         // Контролы: математический эксперимент
         private Button btnRunAcademicExperiment;
         private Button btnRunRobustness;
+        private Button btnRetrainModels;
         private ComboBox cmbExperimentScenario;
         private Label lblScenarioDescription;
         private Label lblExperimentSummary;
@@ -132,12 +134,12 @@ namespace StudentPerformancePredictor
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            SetStatus("⏳ Обучение модели...");
+            SetStatus("⏳ Подготовка рабочих моделей...");
             Application.DoEvents();
             _mlService = new MLService();
             LoadLatestDashboardRecord();
             StartChartAnimation();
-            SetStatus("✅ Модель готова к работе");
+            SetStatus(_mlService.InitializationStatus);
         }
 
         private void LoadLatestDashboardRecord()
@@ -1591,6 +1593,12 @@ namespace StudentPerformancePredictor
                 "Сравнение алгоритмов в контролируемых сценариях на искусственных данных, а не на реальных студентах."));
 
             var cardRun = MakeCard(new Point(20, 90), new Size(940, 148));
+            btnRetrainModels = MakeAccentButton(
+                "Переобучить рабочие модели", 18, 12, 250, 32, AccentPurple);
+            btnRetrainModels.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnRetrainModels.Click += BtnRetrainModels_Click;
+            cardRun.Controls.Add(btnRetrainModels);
+
             btnRunAcademicExperiment = MakeAccentButton(
                 "▶  Запустить эксперимент", 18, 50, 250, 46, AccentBlue);
             btnRunAcademicExperiment.Click += BtnRunAcademicExperiment_Click;
@@ -1838,6 +1846,57 @@ namespace StudentPerformancePredictor
             }
 
             return column;
+        }
+
+        private async void BtnRetrainModels_Click(object sender, EventArgs e)
+        {
+            if (MessageBox.Show(
+                this,
+                "Переобучить рабочие модели SDCA и FastForest?\r\n\r\n" +
+                "Будут использованы стандартные синтетические данные. " +
+                "История студентов и внесённые фактические оценки не изменятся.",
+                "Подтверждение переобучения",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            btnRetrainModels.Enabled = false;
+            try
+            {
+                SetStatus("⏳ Переобучение рабочих моделей...");
+                MLService retrainedService = await Task.Run(
+                    () => new MLService(true));
+
+                // Действующий сервис заменяется только после успешного обучения.
+                _mlService = retrainedService;
+                SetStatus(retrainedService.InitializationStatus);
+
+                MessageBox.Show(
+                    retrainedService.InitializationDetails +
+                    Environment.NewLine + Environment.NewLine +
+                    "Каталог моделей: " + retrainedService.ModelCacheDirectoryPath,
+                    "Рабочие модели обновлены",
+                    MessageBoxButtons.OK,
+                    retrainedService.ModelCacheSaved
+                        ? MessageBoxIcon.Information
+                        : MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("❌ Не удалось переобучить модели");
+                MessageBox.Show(
+                    "Рабочий экземпляр модели не заменён.\r\n\r\n" + ex.Message,
+                    "Ошибка переобучения",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            finally
+            {
+                btnRetrainModels.Enabled = true;
+            }
         }
 
         private void BtnRunRobustness_Click(object sender, EventArgs e)
@@ -3252,13 +3311,100 @@ namespace StudentPerformancePredictor
 
         //  Экспорт 
 
+        // Перед каждым экспортом пользователь выбирает, включать ли имя в документ.
+        // «Да» по умолчанию создаёт обезличенную копию данных для передачи третьим лицам.
+        private bool TryPrepareExportStudent(
+            out StudentInput exportStudent,
+            out bool anonymize)
+        {
+            exportStudent = null;
+            anonymize = true;
+
+            DialogResult answer = MessageBox.Show(
+                this,
+                "Обезличить имя в экспортируемом отчёте?\r\n\r\n" +
+                "Да — заменить имя на «Студент (обезличено)».\r\n" +
+                "Нет — включить указанное имя.\r\n" +
+                "Отмена — не выполнять экспорт.\r\n\r\n" +
+                "Даже обезличенный отчёт содержит академические показатели, " +
+                "которые могут косвенно идентифицировать человека.",
+                "Конфиденциальность отчёта",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Information,
+                MessageBoxDefaultButton.Button1);
+
+            if (answer == DialogResult.Cancel)
+                return false;
+
+            anonymize = answer == DialogResult.Yes;
+            FieldSettings settings = _currentStudent.Settings ?? new FieldSettings();
+
+            exportStudent = new StudentInput
+            {
+                StudentName = anonymize
+                    ? "Студент (обезличено)"
+                    : _currentStudent.StudentName,
+                TotalClasses = _currentStudent.TotalClasses,
+                Absences = _currentStudent.Absences,
+                CurrentAverageGrade = _currentStudent.CurrentAverageGrade,
+                AssignmentCompletion = _currentStudent.AssignmentCompletion,
+                OnTimeCompletion = _currentStudent.OnTimeCompletion,
+                HasPreviousFinalGrade = _currentStudent.HasPreviousFinalGrade,
+                PreviousGrade = _currentStudent.PreviousGrade,
+                Conferences = _currentStudent.Conferences,
+                SocialActivity = _currentStudent.SocialActivity,
+                SleepHours = _currentStudent.SleepHours,
+                FamilySupport = _currentStudent.FamilySupport,
+                Motivation = _currentStudent.Motivation,
+                SelectedAlgorithm = _currentStudent.SelectedAlgorithm,
+                Settings = new FieldSettings
+                {
+                    UsePreviousGrade = settings.UsePreviousGrade,
+                    UseAssignmentCompletion = settings.UseAssignmentCompletion,
+                    UseOnTimeCompletion = settings.UseOnTimeCompletion,
+                    UseConferences = settings.UseConferences,
+                    UseSocialActivity = settings.UseSocialActivity,
+                    UseSleepHours = settings.UseSleepHours,
+                    UseFamilySupport = settings.UseFamilySupport,
+                    UseMotivation = settings.UseMotivation
+                }
+            };
+
+            return true;
+        }
+
+        private static string BuildExportFileName(
+            StudentInput student,
+            bool anonymize,
+            string extension)
+        {
+            string name = anonymize
+                ? "GPA_обезличенный"
+                : "GPA_" + (string.IsNullOrWhiteSpace(student.StudentName)
+                    ? "Студент" : student.StudentName);
+
+            foreach (char invalidCharacter in System.IO.Path.GetInvalidFileNameChars())
+                name = name.Replace(invalidCharacter, '_');
+
+            return name + "_" + DateTime.Now.ToString("yyyyMMdd") + "." + extension;
+        }
+
         private void BtnExportExcel_Click(object sender, EventArgs e)
         {
-            if (_currentResult == null) return;
+            if (_currentResult == null || _currentStudent == null) return;
+
+            StudentInput exportStudent;
+            bool anonymize;
+            if (!TryPrepareExportStudent(out exportStudent, out anonymize))
+                return;
+
             using (var dlg = new SaveFileDialog
             {
                 Filter = "Excel (*.xlsx)|*.xlsx",
-                FileName = $"GPA_{_currentStudent.StudentName}_{DateTime.Now:yyyyMMdd}"
+                DefaultExt = "xlsx",
+                AddExtension = true,
+                Title = "Сохранить отчёт Excel",
+                FileName = BuildExportFileName(exportStudent, anonymize, "xlsx")
             })
             {
                 if (dlg.ShowDialog() != DialogResult.OK) return;
@@ -3269,15 +3415,18 @@ namespace StudentPerformancePredictor
                         : null;
 
                     _exportService.ExportToExcel(
-                        _currentStudent, _currentResult, _currentRecs,
+                        exportStudent, _currentResult, _currentRecs,
                         savedRecord, dlg.FileName);
-                    MessageBox.Show("Сохранено!", "Готово",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(
+                        anonymize
+                            ? "Обезличенный отчёт Excel сохранён."
+                            : "Отчёт Excel сохранён с именем студента.",
+                        "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     System.Diagnostics.Process.Start(dlg.FileName);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"Ошибка:\n{ex.Message}", "Ошибка",
+                    MessageBox.Show("Ошибка:\r\n" + ex.Message, "Ошибка",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
@@ -3285,11 +3434,20 @@ namespace StudentPerformancePredictor
 
         private void BtnExportPdf_Click(object sender, EventArgs e)
         {
-            if (_currentResult == null) return;
+            if (_currentResult == null || _currentStudent == null) return;
+
+            StudentInput exportStudent;
+            bool anonymize;
+            if (!TryPrepareExportStudent(out exportStudent, out anonymize))
+                return;
+
             using (var dlg = new SaveFileDialog
             {
                 Filter = "PDF (*.pdf)|*.pdf",
-                FileName = $"GPA_{_currentStudent.StudentName}_{DateTime.Now:yyyyMMdd}"
+                DefaultExt = "pdf",
+                AddExtension = true,
+                Title = "Сохранить отчёт PDF",
+                FileName = BuildExportFileName(exportStudent, anonymize, "pdf")
             })
             {
                 if (dlg.ShowDialog() != DialogResult.OK) return;
@@ -3300,16 +3458,20 @@ namespace StudentPerformancePredictor
                         : null;
 
                     _exportService.ExportToPdf(
-                        _currentStudent, _currentResult, _currentRecs,
+                        exportStudent, _currentResult, _currentRecs,
                         savedRecord, dlg.FileName);
-                    MessageBox.Show("Сохранено!", "Готово",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(
+                        anonymize
+                            ? "Обезличенный отчёт PDF сохранён."
+                            : "Отчёт PDF сохранён с именем студента.",
+                        "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     System.Diagnostics.Process.Start(dlg.FileName);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show($"Ошибка:\n{ex.Message}", "Ошибка",
+                    MessageBox.Show("Ошибка:\r\n" + ex.Message, "Ошибка",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
                 }
             }
         }

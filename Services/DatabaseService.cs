@@ -1,4 +1,4 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -130,6 +130,54 @@ namespace StudentPerformancePredictor.Services
                 EnsureColumn(conn, "HasActualFinalGrade", "INTEGER NOT NULL DEFAULT 0");
                 EnsureColumn(conn, "ActualFinalGrade", "REAL NOT NULL DEFAULT 0");
                 EnsureColumn(conn, "ActualFinalGradeRecordedAt", "TEXT NOT NULL DEFAULT ''");
+
+                // Переводим ранее сохранённые имена на защиту DPAPI.
+                // Обе таблицы мигрируют в одной транзакции.
+                using (var transaction = conn.BeginTransaction())
+                {
+                    EncryptLegacyStudentNames(conn, transaction, "Students");
+                    EncryptLegacyStudentNames(conn, transaction, "PairedForecasts");
+                    transaction.Commit();
+                }
+            }
+        }
+
+        private static void EncryptLegacyStudentNames(
+            SqliteConnection conn,
+            SqliteTransaction transaction,
+            string tableName)
+        {
+            if (tableName != "Students" && tableName != "PairedForecasts")
+                throw new ArgumentOutOfRangeException("tableName");
+
+            var pendingNames = new List<KeyValuePair<int, string>>();
+            using (var select = conn.CreateCommand())
+            {
+                select.Transaction = transaction;
+                select.CommandText = "SELECT Id, StudentName FROM " + tableName + ";";
+                using (var reader = select.ExecuteReader())
+                {
+                    while (reader.Read())
+                    {
+                        int id = Convert.ToInt32(reader.GetValue(0), CultureInfo.InvariantCulture);
+                        string name = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+                        if (!StudentNameProtector.IsProtected(name))
+                            pendingNames.Add(new KeyValuePair<int, string>(id, name));
+                    }
+                }
+            }
+
+            foreach (KeyValuePair<int, string> item in pendingNames)
+            {
+                using (var update = conn.CreateCommand())
+                {
+                    update.Transaction = transaction;
+                    update.CommandText = "UPDATE " + tableName +
+                        " SET StudentName = @name WHERE Id = @id;";
+                    update.Parameters.AddWithValue("@name", StudentNameProtector.Protect(item.Value));
+                    update.Parameters.AddWithValue("@id", item.Key);
+                    update.ExecuteNonQuery();
+                }
             }
         }
 
@@ -310,7 +358,8 @@ namespace StudentPerformancePredictor.Services
 
             var settings = input.Settings ?? new FieldSettings();
 
-            cmd.Parameters.AddWithValue("@name", input.StudentName ?? "Студент");
+            cmd.Parameters.AddWithValue("@name", StudentNameProtector.Protect(
+                string.IsNullOrWhiteSpace(input.StudentName) ? "Студент" : input.StudentName));
             cmd.Parameters.AddWithValue("@date", DateTime.Now.ToString(
                 "dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture));
             cmd.Parameters.AddWithValue("@abs", input.Absences);
@@ -393,7 +442,8 @@ namespace StudentPerformancePredictor.Services
 
                     cmd.Parameters.AddWithValue("@createdAt", DateTime.Now.ToString(
                         "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
-                    cmd.Parameters.AddWithValue("@studentName", input.StudentName ?? "Студент");
+                    cmd.Parameters.AddWithValue("@studentName", StudentNameProtector.Protect(
+                        string.IsNullOrWhiteSpace(input.StudentName) ? "Студент" : input.StudentName));
                     cmd.Parameters.AddWithValue("@totalClasses", input.TotalClasses);
                     cmd.Parameters.AddWithValue("@absences", input.Absences);
                     cmd.Parameters.AddWithValue("@currentAverageGrade", input.CurrentAverageGrade);
@@ -599,7 +649,7 @@ namespace StudentPerformancePredictor.Services
 
             var input = new StudentInput
             {
-                StudentName = ReadString(reader, "StudentName"),
+                StudentName = StudentNameProtector.Unprotect(ReadString(reader, "StudentName")),
                 TotalClasses = ReadInt(reader, "TotalClasses"),
                 Absences = ReadFloat(reader, "Absences"),
                 CurrentAverageGrade = ReadFloat(reader, "CurrentAverageGrade"),
@@ -793,26 +843,29 @@ namespace StudentPerformancePredictor.Services
             return list;
         }
 
-        // Поиск по имени.
+        // Поиск выполняется после расшифрования имени, потому что SQLite хранит его
+        // в DPAPI-виде и не может выполнить LIKE по исходной строке.
         public List<StudentRecord> SearchStudents(string query)
         {
-            var list = new List<StudentRecord>();
-            using (var conn = new SqliteConnection(_connectionString))
+            string normalizedQuery = (query ?? string.Empty).Trim();
+            List<StudentRecord> allRecords = GetAllStudents();
+
+            if (normalizedQuery.Length == 0)
+                return allRecords;
+
+            var matches = new List<StudentRecord>();
+            foreach (StudentRecord record in allRecords)
             {
-                conn.Open();
-                using (var cmd = conn.CreateCommand())
+                string name = record.StudentName ?? string.Empty;
+                if (name.IndexOf(
+                    normalizedQuery,
+                    StringComparison.CurrentCultureIgnoreCase) >= 0)
                 {
-                    cmd.CommandText =
-                        "SELECT * FROM Students WHERE StudentName LIKE @q ORDER BY Id DESC;";
-                    cmd.Parameters.AddWithValue("@q", $"%{query ?? string.Empty}%");
-                    using (var reader = cmd.ExecuteReader())
-                    {
-                        while (reader.Read())
-                            list.Add(ReadRecord(reader));
-                    }
+                    matches.Add(record);
                 }
             }
-            return list;
+
+            return matches;
         }
 
         // Получение одного студента по Id.
@@ -887,7 +940,7 @@ namespace StudentPerformancePredictor.Services
             return new StudentRecord
             {
                 Id = ReadInt(reader, "Id"),
-                StudentName = ReadString(reader, "StudentName"),
+                StudentName = StudentNameProtector.Unprotect(ReadString(reader, "StudentName")),
                 CreatedAt = ReadString(reader, "CreatedAt"),
 
                 TotalClasses = ReadInt(reader, "TotalClasses"),
