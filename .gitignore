@@ -1,0 +1,11 @@
+# Visual Studio local settings and build output
+.vs/
+[Bb]in/
+[Oo]bj/
+
+# NuGet packages restored locally from packages.config
+packages/
+
+# User-specific Visual Studio files
+*.user
+*.suo
