@@ -3471,7 +3471,6 @@ namespace StudentPerformancePredictor
                 {
                     MessageBox.Show("Ошибка:\r\n" + ex.Message, "Ошибка",
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    }
                 }
             }
         }
