@@ -484,7 +484,7 @@ namespace StudentPerformancePredictor.Services
             {
                 // 1. Метрики моделей.
                 var metrics = workbook.Worksheets.Add("Метрики моделей");
-                PrepareExperimentWorksheet(metrics, "МЕТРИКИ МОДЕЛЕЙ");
+                PrepareExperimentWorksheet(metrics, "МЕТРИКИ МОДЕЛЕЙ", 10);
                 WriteExperimentHeader(metrics, 3, new[]
                 {
                     "Модель", "Тип", "Train MAE", "Test MAE", "Train RMSE",
@@ -506,11 +506,11 @@ namespace StudentPerformancePredictor.Services
                     metrics.Cell(row, 10).Value = item.TestRecordCount;
                     row++;
                 }
-                FormatExperimentTable(metrics, 3, row - 1, 10);
+                FormatExperimentTable(metrics, 3, row - 1, 10, 9, 10);
 
                 // 2. Прогнозы на одной тестовой выборке и ошибки каждого метода.
                 var predictions = workbook.Worksheets.Add("Прогнозы теста");
-                PrepareExperimentWorksheet(predictions, "ПРОГНОЗЫ НА ТЕСТОВОЙ ВЫБОРКЕ");
+                PrepareExperimentWorksheet(predictions, "ПРОГНОЗЫ НА ТЕСТОВОЙ ВЫБОРКЕ", 8);
                 WriteExperimentHeader(predictions, 3, new[]
                 {
                     "№", "Фактическая оценка", "Экспертная формула", "Ошибка экспертной формулы",
@@ -532,11 +532,11 @@ namespace StudentPerformancePredictor.Services
                     predictions.Cell(row, 8).Value = item.ActualFinalGrade - item.FastForestPrediction;
                     row++;
                 }
-                FormatExperimentTable(predictions, 3, row - 1, 8);
+                FormatExperimentTable(predictions, 3, row - 1, 8, 1);
 
                 // 3. Gain деревьев и PFI.
                 var importance = workbook.Worksheets.Add("Важность PFI и gain");
-                PrepareExperimentWorksheet(importance, "ВСТРОЕННАЯ ВАЖНОСТЬ FASTFOREST И PFI");
+                PrepareExperimentWorksheet(importance, "ВСТРОЕННАЯ ВАЖНОСТЬ FASTFOREST И PFI", 9);
                 WriteExperimentHeader(importance, 3, new[]
                 {
                     "Признак", "FastForest gain", "Доля gain, %",
@@ -590,7 +590,7 @@ namespace StudentPerformancePredictor.Services
 
                 // 4. SHAP: глобальная важность и среднее направление вклада.
                 var shap = workbook.Worksheets.Add("SHAP");
-                PrepareExperimentWorksheet(shap, "SHAP — ГЛОБАЛЬНАЯ ВАЖНОСТЬ ПРИЗНАКОВ");
+                PrepareExperimentWorksheet(shap, "SHAP — ГЛОБАЛЬНАЯ ВАЖНОСТЬ ПРИЗНАКОВ", 6);
                 WriteExperimentHeader(shap, 3, new[]
                 {
                     "Модель", "Признак / группа", "Среднее |SHAP|",
@@ -609,7 +609,7 @@ namespace StudentPerformancePredictor.Services
                     shap.Cell(row, 6).Value = item.BackgroundObservationCount;
                     row++;
                 }
-                FormatExperimentTable(shap, 3, row - 1, 6);
+                FormatExperimentTable(shap, 3, row - 1, 6, 5, 6);
                 shap.Cell(row + 1, 1).Value =
                     "SHAP рассчитан по точным значениям Шепли для всех коалиций пяти логических групп признаков, на конечном фоне из обучающей выборки. Предыдущая оценка и признак её наличия объединены. Глобальная важность — среднее абсолютное SHAP по выбранным тестовым наблюдениям.";
                 shap.Range(row + 1, 1, row + 3, 6).Merge();
@@ -618,7 +618,7 @@ namespace StudentPerformancePredictor.Services
 
                 // 5. Коэффициенты линейной модели.
                 var weights = workbook.Worksheets.Add("Коэффициенты SDCA");
-                PrepareExperimentWorksheet(weights, "КОЭФФИЦИЕНТЫ ЛИНЕЙНОЙ МОДЕЛИ SDCA");
+                PrepareExperimentWorksheet(weights, "КОЭФФИЦИЕНТЫ ЛИНЕЙНОЙ МОДЕЛИ SDCA", 2);
                 WriteExperimentHeader(weights, 3, new[] { "Признак", "Вес на 1 стандартное отклонение" });
                 row = 4;
                 foreach (LinearModelWeightItem item in result.LinearModelWeights ??
@@ -628,14 +628,14 @@ namespace StudentPerformancePredictor.Services
                     weights.Cell(row, 2).Value = item.Weight;
                     row++;
                 }
-                weights.Cell(row + 1, 1).Value = "Свободный член (bias)";
-                weights.Cell(row + 1, 2).Value = result.LinearModelBias;
-                FormatExperimentTable(weights, 3, row - 1, 2);
-                weights.Range(row + 1, 1, row + 1, 2).Style.Font.Bold = true;
+                weights.Cell(row, 1).Value = "Свободный член (bias)";
+                weights.Cell(row, 2).Value = result.LinearModelBias;
+                FormatExperimentTable(weights, 3, row, 2);
+                weights.Range(row, 1, row, 2).Style.Font.Bold = true;
 
                 // 6. Методика, параметры и источник данных.
                 var methodology = workbook.Worksheets.Add("Методика");
-                PrepareExperimentWorksheet(methodology, "ПАСПОРТ ЭКСПЕРИМЕНТА");
+                PrepareExperimentWorksheet(methodology, "ПАСПОРТ ЭКСПЕРИМЕНТА", 2);
                 WriteExperimentHeader(methodology, 3, new[] { "Параметр", "Значение" });
 
                 string[,] info =
@@ -669,12 +669,15 @@ namespace StudentPerformancePredictor.Services
             }
         }
 
-        private static void PrepareExperimentWorksheet(IXLWorksheet worksheet, string title)
+        private static void PrepareExperimentWorksheet(
+            IXLWorksheet worksheet, string title, int columnCount)
         {
+            if (columnCount <= 0 || columnCount > 16)
+                throw new ArgumentOutOfRangeException("columnCount");
             worksheet.Style.Font.FontName = "Arial";
             worksheet.Style.Font.FontSize = 10;
             worksheet.Cell(1, 1).Value = title;
-            worksheet.Range(1, 1, 1, 10).Merge();
+            worksheet.Range(1, 1, 1, columnCount).Merge();
             worksheet.Cell(1, 1).Style.Font.Bold = true;
             worksheet.Cell(1, 1).Style.Font.FontSize = 15;
             worksheet.Cell(1, 1).Style.Font.FontColor =
@@ -682,7 +685,7 @@ namespace StudentPerformancePredictor.Services
             worksheet.Row(1).Height = 28;
             worksheet.Cell(2, 1).Value =
                 "Student Performance Predictor — синтетический эксперимент. Данные не являются записями реальных студентов.";
-            worksheet.Range(2, 1, 2, 10).Merge();
+            worksheet.Range(2, 1, 2, columnCount).Merge();
             worksheet.Cell(2, 1).Style.Font.Italic = true;
             worksheet.Cell(2, 1).Style.Font.FontColor = XLColor.FromColor(Color.DarkGray);
             worksheet.Range(2, 1, 2, 10).Style.Alignment.WrapText = true;
@@ -700,7 +703,11 @@ namespace StudentPerformancePredictor.Services
         }
 
         private static void FormatExperimentTable(
-            IXLWorksheet worksheet, int headerRow, int lastRow, int columnCount)
+            IXLWorksheet worksheet,
+            int headerRow,
+            int lastRow,
+            int columnCount,
+            params int[] integerColumns)
         {
             for (int column = 1; column <= columnCount; column++)
             {
@@ -712,6 +719,19 @@ namespace StudentPerformancePredictor.Services
             {
                 worksheet.Range(headerRow + 1, 1, lastRow, columnCount)
                     .Style.NumberFormat.Format = "0.0000";
+
+                if (integerColumns != null)
+                {
+                    foreach (int integerColumn in integerColumns)
+                    {
+                        if (integerColumn >= 1 && integerColumn <= columnCount)
+                        {
+                            worksheet.Range(
+                                headerRow + 1, integerColumn, lastRow, integerColumn)
+                                .Style.NumberFormat.Format = "0";
+                        }
+                    }
+                }
 
                 for (int dataRow = headerRow + 1; dataRow <= lastRow; dataRow++)
                 {
