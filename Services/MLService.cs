@@ -16,6 +16,7 @@ namespace StudentPerformancePredictor.Services
 
         private readonly MLContext _mlContext;
         private readonly MLModelCacheService _modelCacheService;
+        private readonly object _predictionSync = new object();
 
         private ITransformer _sdcaModel;
         private ITransformer _fastForestModel;
@@ -61,40 +62,42 @@ namespace StudentPerformancePredictor.Services
         /// </summary>
         public float PredictGPA(StudentInput input)
         {
+            lock (_predictionSync)
+            {
             if (input == null)
                 throw new ArgumentNullException(nameof(input));
-
-            ValidateInput(input);
-
-            float prediction;
-
-            switch (input.SelectedAlgorithm)
-            {
-                case PredictionAlgorithm.ExpertFormula:
-                    prediction = CalculateExpertFormula(input);
-                    ApplyMetrics(_expertFormulaMetrics);
-                    break;
-
-                case PredictionAlgorithm.SDCA:
-                    prediction = _sdcaPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
-                    ApplyMetrics(_sdcaMetrics);
-                    break;
-
-                case PredictionAlgorithm.FastForest:
-                    prediction = _fastForestPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
-                    ApplyMetrics(_fastForestMetrics);
-                    break;
-
-                default:
-                    throw new ArgumentOutOfRangeException(
-                        nameof(input.SelectedAlgorithm),
-                        "Выбран неизвестный алгоритм прогнозирования.");
+    
+                ValidateInput(input);
+    
+                float prediction;
+    
+                switch (input.SelectedAlgorithm)
+                {
+                    case PredictionAlgorithm.ExpertFormula:
+                        prediction = CalculateExpertFormula(input);
+                        ApplyMetrics(_expertFormulaMetrics);
+                        break;
+    
+                    case PredictionAlgorithm.SDCA:
+                        prediction = _sdcaPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
+                        ApplyMetrics(_sdcaMetrics);
+                        break;
+    
+                    case PredictionAlgorithm.FastForest:
+                        prediction = _fastForestPredictionEngine.Predict(CreateModelInput(input)).PredictedFinalGrade;
+                        ApplyMetrics(_fastForestMetrics);
+                        break;
+    
+                    default:
+                        throw new ArgumentOutOfRangeException(
+                            nameof(input.SelectedAlgorithm),
+                            "Выбран неизвестный алгоритм прогнозирования.");
+                }
+    
+                LastUsedAlgorithm = input.SelectedAlgorithm;
+                return Clamp(prediction, 0f, 10f);
             }
-
-            LastUsedAlgorithm = input.SelectedAlgorithm;
-            return Clamp(prediction, 0f, 10f);
         }
-
         /// <summary>
         /// Возвращает прогноз и метрики одним объектом.
         /// Существующий вызов PredictGPA(StudentInput) также сохранён
@@ -102,16 +105,19 @@ namespace StudentPerformancePredictor.Services
         /// </summary>
         public PredictionResult Predict(StudentInput input)
         {
-            float prediction = PredictGPA(input);
-
-            return new PredictionResult
+            lock (_predictionSync)
             {
-                PredictedGPA = prediction,
-                ModelR2 = R2,
-                ModelMAE = MAE,
-                ModelRMSE = RMSE,
-                Algorithm = LastUsedAlgorithm
-            };
+                float prediction = PredictGPA(input);
+
+                return new PredictionResult
+                {
+                    PredictedGPA = prediction,
+                    ModelR2 = R2,
+                    ModelMAE = MAE,
+                    ModelRMSE = RMSE,
+                    Algorithm = LastUsedAlgorithm
+                };
+            }
         }
 
         /// <summary>
@@ -121,43 +127,45 @@ namespace StudentPerformancePredictor.Services
         /// </summary>
         public PairedPredictionSet PredictAllAlgorithms(StudentInput input)
         {
+            lock (_predictionSync)
+            {
             if (input == null)
                 throw new ArgumentNullException(nameof(input));
-
-            ValidateInput(input);
-
-            AcademicObservation modelInput = CreateModelInput(input);
-
-            float expertPrediction = Clamp(
-                CalculateExpertFormula(input), 0f, 10f);
-
-            float sdcaPrediction = Clamp(
-                _sdcaPredictionEngine.Predict(modelInput).PredictedFinalGrade,
-                0f, 10f);
-
-            float fastForestPrediction = Clamp(
-                _fastForestPredictionEngine.Predict(modelInput).PredictedFinalGrade,
-                0f, 10f);
-
-            return new PairedPredictionSet
-            {
-                ExpertFormula = CreatePredictionResult(
-                    expertPrediction,
-                    _expertFormulaMetrics,
-                    PredictionAlgorithm.ExpertFormula),
-
-                Sdca = CreatePredictionResult(
-                    sdcaPrediction,
-                    _sdcaMetrics,
-                    PredictionAlgorithm.SDCA),
-
-                FastForest = CreatePredictionResult(
-                    fastForestPrediction,
-                    _fastForestMetrics,
-                    PredictionAlgorithm.FastForest)
-            };
+    
+                ValidateInput(input);
+    
+                AcademicObservation modelInput = CreateModelInput(input);
+    
+                float expertPrediction = Clamp(
+                    CalculateExpertFormula(input), 0f, 10f);
+    
+                float sdcaPrediction = Clamp(
+                    _sdcaPredictionEngine.Predict(modelInput).PredictedFinalGrade,
+                    0f, 10f);
+    
+                float fastForestPrediction = Clamp(
+                    _fastForestPredictionEngine.Predict(modelInput).PredictedFinalGrade,
+                    0f, 10f);
+    
+                return new PairedPredictionSet
+                {
+                    ExpertFormula = CreatePredictionResult(
+                        expertPrediction,
+                        _expertFormulaMetrics,
+                        PredictionAlgorithm.ExpertFormula),
+    
+                    Sdca = CreatePredictionResult(
+                        sdcaPrediction,
+                        _sdcaMetrics,
+                        PredictionAlgorithm.SDCA),
+    
+                    FastForest = CreatePredictionResult(
+                        fastForestPrediction,
+                        _fastForestMetrics,
+                        PredictionAlgorithm.FastForest)
+                };
+            }
         }
-
         private static PredictionResult CreatePredictionResult(
             float prediction,
             ModelMetrics metrics,
