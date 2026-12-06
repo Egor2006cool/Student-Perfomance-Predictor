@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -35,7 +35,7 @@ namespace StudentPerformancePredictor
         // ID записи, которой соответствует текущий результат на странице прогноза.
         private int _currentRecordId = -1;
         private int _activePageIndex = -1;
-        private Timer _chartAnimationTimer;
+        private System.Windows.Forms.Timer _chartAnimationTimer;
         private float _chartAnimationProgress;
 
         // Цветовая система: глубокий графитовый фон, контрастные карточки,
@@ -135,7 +135,7 @@ namespace StudentPerformancePredictor
             _dbService = new DatabaseService();
             _actualForecastEvaluationService = new ActualForecastEvaluationService();
 
-            _chartAnimationTimer = new Timer { Interval = 16 };
+            _chartAnimationTimer = new System.Windows.Forms.Timer { Interval = 16 };
             _chartAnimationTimer.Tick += ChartAnimationTimer_Tick;
 
             BuildUI();
@@ -463,8 +463,12 @@ namespace StudentPerformancePredictor
                        "Шаг 2. Выберите алгоритм: экспертная формула, SDCA или FastForest.\n" +
                        "Шаг 3. Нажмите «Рассчитать прогноз и сохранить». Программа рассчитает результат и сохранит запись в истории.\n" +
                        "Шаг 4. На странице «Результат» изучите прогноз и рекомендации, сохраните индивидуальный PDF или Excel. Кнопка «Что если» позволяет изменить показатели и проверить альтернативный сценарий без создания новой записи.",
-                Location = new Point(18, 42), Size = new Size(900, 104), AutoSize = false,
-                Font = new Font("Segoe UI", 9.5f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 104),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.5f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             var goInput = MakeAccentButton("Перейти к вводу данных", 18, 148, 220, 30, AccentBlue);
             goInput.Click += (sender, args) => NavigateTo(1);
@@ -479,8 +483,12 @@ namespace StudentPerformancePredictor
                 Text = "На прогноз непосредственно влияют: посещаемость, текущая средняя оценка, выполнение заданий, своевременность сдачи и предыдущая итоговая оценка (если она известна).\n\n" +
                        "На персональные рекомендации влияют дополнительные сведения: конференции, общественная деятельность, сон, поддержка семьи и мотивация. Они не являются входами основных моделей прогноза.\n\n" +
                        "R², MAE и RMSE на странице результата характеризуют выбранную модель на синтетической тестовой выборке, а не гарантируют точность для конкретного студента.",
-                Location = new Point(18, 42), Size = new Size(900, 126), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 126),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             pg.Controls.Add(fields);
 
@@ -491,8 +499,12 @@ namespace StudentPerformancePredictor
             {
                 Text = "«Аналитика» — сводка последнего прогноза. «История прогнозов» — поиск, редактирование, удаление и импорт записей из Excel; здесь же вносится фактическая оценка. «Фактическая оценка» показывает качество на записях, для которых уже известен результат.\n\n" +
                        "«Эксперименты» сравнивают три модели на синтетических сценариях. Переобучение в этом разделе обновляет рабочие модели на синтетических данных, а не на истории студентов. «Проверки и мониторинг» запускают анализ устойчивости, кросс-валидацию и мониторинг фактических ошибок.",
-                Location = new Point(18, 42), Size = new Size(900, 132), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 132),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             var goChecks = MakeAccentButton("Открыть проверки моделей", 18, 178, 230, 30, Color.FromArgb(54, 140, 105));
             goChecks.Click += (sender, args) => NavigateTo(6);
@@ -505,8 +517,12 @@ namespace StudentPerformancePredictor
             web.Controls.Add(new Label
             {
                 Text = "Веб-интерфейс использует те же рабочие модели в браузере на этом компьютере. Он доступен только локально и не сохраняет введённые через браузер данные в историю.",
-                Location = new Point(18, 42), Size = new Size(650, 54), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(650, 54),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             var goWeb = MakeAccentButton("Открыть веб-интерфейс", 690, 54, 220, 34, AccentPurple);
             goWeb.Click += (sender, args) => NavigateTo(8);
@@ -528,8 +544,12 @@ namespace StudentPerformancePredictor
             robustness.Controls.Add(new Label
             {
                 Text = "Повторяет эксперименты с разными разбиениями и сравнивает разброс метрик. Помогает понять, зависит ли вывод от случайного разбиения данных.",
-                Location = new Point(18, 42), Size = new Size(650, 70), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(650, 70),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             btnRunRobustness = MakeAccentButton("Запустить проверку устойчивости", 690, 72, 230, 38, Color.FromArgb(54, 140, 105));
             btnRunRobustness.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
@@ -543,8 +563,12 @@ namespace StudentPerformancePredictor
             crossValidation.Controls.Add(new Label
             {
                 Text = "Делит синтетический набор на пять частей и поочерёдно использует каждую часть для проверки. Показывает, насколько устойчивы метрики к выбору одного тестового фрагмента.",
-                Location = new Point(18, 42), Size = new Size(650, 70), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(650, 70),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             var runCrossValidation = MakeAccentButton("Запустить кросс-валидацию", 690, 72, 230, 38, AccentGreen);
             runCrossValidation.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
@@ -558,8 +582,12 @@ namespace StudentPerformancePredictor
             monitoring.Controls.Add(new Label
             {
                 Text = "Сопоставляет сохранённые прогнозы с внесёнными фактическими оценками, анализирует изменение ошибок и сдвиги входных данных. Пока фактических оценок мало, выводы мониторинга ограничены.",
-                Location = new Point(18, 42), Size = new Size(650, 86), AutoSize = false,
-                Font = new Font("Segoe UI", 9.3f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(650, 86),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             var openMonitoring = MakeAccentButton("Открыть мониторинг", 690, 82, 230, 38, Color.FromArgb(74, 112, 145));
             openMonitoring.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
@@ -573,8 +601,12 @@ namespace StudentPerformancePredictor
             note.Controls.Add(new Label
             {
                 Text = "Эти проверки не переобучают рабочие модели автоматически и не меняют прогнозы в базе. Для явного обновления рабочих моделей используйте отдельную кнопку на странице «Эксперименты». Исследовательские метрики основаны на синтетических данных, если отдельно не указано обратное.",
-                Location = new Point(18, 42), Size = new Size(900, 54), AutoSize = false,
-                Font = new Font("Segoe UI", 9.1f), ForeColor = TextSecond, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 54),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.1f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
             });
             pg.Controls.Add(note);
             return pg;
@@ -594,8 +626,12 @@ namespace StudentPerformancePredictor
             {
                 Text = "После запуска откроется страница в браузере. Введите учебные показатели, выберите алгоритм и получите прогноз с метриками и персональными рекомендациями.\n\n" +
                        "Сервер принимает соединения только с 127.0.0.1; введённые через браузер данные не записываются в SQLite и не добавляются в историю прогнозов. Закрытие программы останавливает веб-сервис.",
-                Location = new Point(18, 42), Size = new Size(900, 88), AutoSize = false,
-                Font = new Font("Segoe UI", 9.4f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 88),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.4f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
 
             btnWebStart = MakeAccentButton("Запустить веб-сервис", 18, 146, 205, 38, AccentBlue);
@@ -615,8 +651,11 @@ namespace StudentPerformancePredictor
             lblWebStatus = new Label
             {
                 Text = "Статус: веб-сервис остановлен.",
-                Location = new Point(18, 198), Size = new Size(880, 20), AutoSize = false,
-                Font = new Font("Segoe UI", 9.2f, FontStyle.Bold), ForeColor = TextSecond,
+                Location = new Point(18, 198),
+                Size = new Size(880, 20),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                ForeColor = TextSecond,
                 BackColor = Color.Transparent
             };
             card.Controls.Add(lblWebStatus);
@@ -624,8 +663,11 @@ namespace StudentPerformancePredictor
             lblWebAddress = new Label
             {
                 Text = "Адрес появится после запуска.",
-                Location = new Point(18, 219), Size = new Size(880, 18), AutoSize = false,
-                Font = new Font("Segoe UI", 8.7f), ForeColor = TextSecond,
+                Location = new Point(18, 219),
+                Size = new Size(880, 18),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 8.7f),
+                ForeColor = TextSecond,
                 BackColor = Color.Transparent
             };
             card.Controls.Add(lblWebAddress);
@@ -638,8 +680,12 @@ namespace StudentPerformancePredictor
             {
                 Text = "Веб-форма не обучает отдельную модель и не использует другой набор коэффициентов. Она передаёт введённые значения в тот же MLService и может вызвать экспертную формулу, SDCA или FastForest. При переобучении рабочих моделей веб-прогнозирование использует их актуальный экземпляр.\n\n" +
                        "Веб-прогноз не сохраняется автоматически. Если его нужно включить в историю, внесите те же данные на странице «Ввод данных» и выполните обычное сохранение.",
-                Location = new Point(18, 42), Size = new Size(900, 86), AutoSize = false,
-                Font = new Font("Segoe UI", 9.2f), ForeColor = TextPrimary, BackColor = Color.Transparent
+                Location = new Point(18, 42),
+                Size = new Size(900, 86),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.2f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
             });
             pg.Controls.Add(info);
             return pg;
@@ -1912,17 +1958,24 @@ namespace StudentPerformancePredictor
             cardRun.Controls.Add(new Label
             {
                 Text = "Обновляет модели на стандартной синтетической выборке и сохраняет локальный кэш. База студентов не используется.",
-                Location = new Point(18, 84), Size = new Size(250, 50), AutoSize = false,
-                Font = new Font("Segoe UI", 8.2f), ForeColor = TextSecond, BackColor = Color.Transparent
+                Location = new Point(18, 84),
+                Size = new Size(250, 50),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 8.2f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
             });
 
             cardRun.Controls.Add(MakeSectionLabel("Исследовательский эксперимент", 290, 12));
             cmbExperimentScenario = new ComboBox
             {
-                Location = new Point(290, 42), Size = new Size(390, 34),
+                Location = new Point(290, 42),
+                Size = new Size(390, 34),
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Font = new Font("Segoe UI", 9.5f), BackColor = BgCard,
-                ForeColor = TextPrimary, IntegralHeight = false
+                Font = new Font("Segoe UI", 9.5f),
+                BackColor = BgCard,
+                ForeColor = TextPrimary,
+                IntegralHeight = false
             };
             cmbExperimentScenario.Items.Add("Контрольный — экспертная формула");
             cmbExperimentScenario.Items.Add("Независимая линейная зависимость");
@@ -1939,9 +1992,13 @@ namespace StudentPerformancePredictor
             lblScenarioDescription = new Label
             {
                 Text = SyntheticAcademicDataGenerator.GetScenarioDescription(SyntheticAcademicScenario.WeightedControl),
-                Location = new Point(290, 84), Size = new Size(625, 50),
-                AutoSize = false, TextAlign = ContentAlignment.MiddleLeft,
-                Font = new Font("Segoe UI", 8.5f), ForeColor = TextSecond, BackColor = Color.Transparent
+                Location = new Point(290, 84),
+                Size = new Size(625, 50),
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextSecond,
+                BackColor = Color.Transparent
             };
             cardRun.Controls.Add(lblScenarioDescription);
             CmbExperimentScenario_SelectedIndexChanged(null, EventArgs.Empty);
@@ -4863,7 +4920,7 @@ namespace StudentPerformancePredictor
             Port = ((IPEndPoint)listener.LocalEndpoint).Port;
             _stopToken = new CancellationTokenSource();
             IsRunning = true;
-            Task.Run(() => AcceptLoopAsync(listener, _stopToken.Token));
+            _ = Task.Run(() => AcceptLoopAsync(listener, _stopToken.Token));
         }
 
         public void Stop()
@@ -4889,7 +4946,7 @@ namespace StudentPerformancePredictor
                 try
                 {
                     client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
-                    Task.Run(() => HandleClientAsync(client));
+                    _ = Task.Run(() => HandleClientAsync(client));
                 }
                 catch (ObjectDisposedException) { break; }
                 catch (SocketException) { if (token.IsCancellationRequested) break; if (client != null) client.Close(); }
@@ -5217,11 +5274,6 @@ d.recommendations.forEach(x=>{const li=document.createElement('li'),b=document.c
 }catch(ex){get('error').textContent=ex.message;get('error').style.display='block';}finally{b.disabled=false;b.textContent='Получить прогноз';}});
 refreshAttendance();
 </script></body></html>";
-        }
-
-        private static string Serialize(object value)
-        {
-            return Newtonsoft.Json.JsonConvert.SerializeObject(value);
         }
 
         private sealed class RequestData
