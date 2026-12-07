@@ -307,25 +307,23 @@ namespace StudentPerformancePredictor
                 BorderStyle = BorderStyle.None,
                 Dock = DockStyle.Fill
             };
-            var yearsCard = CreateCard(new Point(0, 0), new Size(900, 230));
-            yearsCard.Dock = DockStyle.Fill;
-            yearsCard.Controls.Add(CreatePeriodGridHost(
+            var yearsCard = CreatePeriodTableCard(
+                "Учебные годы",
                 _yearsGrid,
                 "Учебные годы ещё не созданы. Нажмите «Создать учебный год».",
                 new[] { "Учебный год", "Дата начала", "Дата окончания" },
-                new[] { 42f, 29f, 29f }));
-            AddCardTitle(yearsCard, "Учебные годы");
+                new[] { 42f, 29f, 29f });
+            yearsCard.Dock = DockStyle.Fill;
             AddSubtleOutline(yearsCard);
             split.Panel1.Controls.Add(yearsCard);
 
-            var periodsCard = CreateCard(new Point(0, 0), new Size(900, 300));
-            periodsCard.Dock = DockStyle.Fill;
-            periodsCard.Controls.Add(CreatePeriodGridHost(
+            var periodsCard = CreatePeriodTableCard(
+                "Семестры и другие периоды",
                 _periodsGrid,
                 "Добавьте или выберите учебный год, затем создайте учебный период.",
                 new[] { "Учебный год", "Период", "Начало", "Окончание", "Состояние" },
-                new[] { 25f, 25f, 17f, 17f, 16f }));
-            AddCardTitle(periodsCard, "Семестры и другие периоды");
+                new[] { 25f, 25f, 17f, 17f, 16f });
+            periodsCard.Dock = DockStyle.Fill;
             AddSubtleOutline(periodsCard);
             split.Panel2.Controls.Add(periodsCard);
             page.Controls.Add(split);
@@ -517,24 +515,46 @@ namespace StudentPerformancePredictor
             title.BringToFront();
         }
 
-        private Panel CreatePeriodGridHost(DataGridView grid, string emptyText, string[] headers, float[] columnWeights)
+        private Panel CreatePeriodTableCard(string title, DataGridView grid, string emptyText, string[] headers, float[] columnWeights)
         {
             if (headers == null || columnWeights == null || headers.Length == 0 || headers.Length != columnWeights.Length)
                 throw new ArgumentException("Для шапки таблицы нужно передать одинаковое количество названий и весов колонок.");
 
-            var host = new Panel
+            var card = CreateCard(new Point(0, 0), new Size(900, 300));
+
+            // Один TableLayoutPanel с тремя строками исключает наложение Dock=Top/Dock=Fill:
+            // 1) название карточки, 2) отдельная шапка колонок, 3) данные.
+            var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
                 BackColor = _surface,
-                Padding = new Padding(4, 4, 6, 4)
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                GrowStyle = TableLayoutPanelGrowStyle.FixedSize
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42f));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            var titleLabel = new Label
+            {
+                Text = title,
+                Dock = DockStyle.Fill,
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(4, 0, 0, 0),
+                Margin = Padding.Empty,
+                BackColor = _surface,
+                ForeColor = _text,
+                Font = new Font("Segoe UI", 11f, FontStyle.Bold)
             };
 
-            // Отдельная строка из обычных WinForms Label: она не зависит от отрисовки
-            // встроенных заголовков DataGridView и поэтому гарантированно остаётся видимой.
             var header = new TableLayoutPanel
             {
-                Dock = DockStyle.Top,
-                Height = 42,
+                Dock = DockStyle.Fill,
                 ColumnCount = headers.Length,
                 RowCount = 1,
                 BackColor = Color.FromArgb(27, 45, 76),
@@ -553,7 +573,7 @@ namespace StudentPerformancePredictor
                 float percent = Math.Max(1f, columnWeights[i]) / totalWeight * 100f;
                 header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, percent));
 
-                var label = new Label
+                var headerLabel = new Label
                 {
                     Text = headers[i],
                     Dock = DockStyle.Fill,
@@ -566,7 +586,7 @@ namespace StudentPerformancePredictor
                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                     AutoEllipsis = true
                 };
-                header.Controls.Add(label, i, 0);
+                header.Controls.Add(headerLabel, i, 0);
             }
 
             var body = new Panel
@@ -580,13 +600,19 @@ namespace StudentPerformancePredictor
             grid.Dock = DockStyle.Fill;
             grid.ColumnHeadersVisible = false;
             grid.BackgroundColor = _surface;
-            grid.DefaultCellStyle.BackColor = Color.FromArgb(11, 20, 38);
+            grid.DefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
             grid.DefaultCellStyle.ForeColor = _text;
             grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
             grid.DefaultCellStyle.SelectionForeColor = Color.White;
             grid.DefaultCellStyle.Padding = new Padding(14, 4, 8, 4);
 
-            grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(14, 25, 46);
+            grid.RowsDefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
+            grid.RowsDefaultCellStyle.ForeColor = _text;
+            grid.RowsDefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
+            grid.RowsDefaultCellStyle.SelectionForeColor = Color.White;
+            grid.RowsDefaultCellStyle.Padding = new Padding(14, 4, 8, 4);
+
+            grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(13, 23, 41);
             grid.AlternatingRowsDefaultCellStyle.ForeColor = _text;
             grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
             grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
@@ -607,15 +633,16 @@ namespace StudentPerformancePredictor
             body.Controls.Add(emptyLabel);
             emptyLabel.BringToFront();
 
-            host.Controls.Add(body);
-            host.Controls.Add(header);
-            header.BringToFront();
+            layout.Controls.Add(titleLabel, 0, 0);
+            layout.Controls.Add(header, 0, 1);
+            layout.Controls.Add(body, 0, 2);
+            card.Controls.Add(layout);
 
             _emptyStateLabels[grid] = emptyLabel;
             grid.DataBindingComplete += (s, e) => UpdateGridEmptyState(grid);
             grid.RowsAdded += (s, e) => UpdateGridEmptyState(grid);
             grid.RowsRemoved += (s, e) => UpdateGridEmptyState(grid);
-            return host;
+            return card;
         }
 
         private Panel CreateGridHost(DataGridView grid, string emptyText)
@@ -897,6 +924,8 @@ namespace StudentPerformancePredictor
         {
             _yearsGrid.DataSource = _data.GetAcademicYears();
             _yearsGrid.ClearSelection();
+            _yearsGrid.DefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
+            _yearsGrid.RowsDefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
             SetHeaders(_yearsGrid, new Dictionary<string, string>
             {
                 { "Name", "Учебный год" }, { "StartDate", "Начало" }, { "EndDate", "Окончание" }
@@ -907,6 +936,8 @@ namespace StudentPerformancePredictor
             int yearId = SelectedGridId(_yearsGrid);
             _periodsGrid.DataSource = _data.GetStudyPeriods(yearId);
             _periodsGrid.ClearSelection();
+            _periodsGrid.DefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
+            _periodsGrid.RowsDefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
             SetHeaders(_periodsGrid, new Dictionary<string, string>
             {
                 { "YearName", "Учебный год" }, { "Name", "Период" }, { "StartDate", "Начало" }, { "EndDate", "Окончание" }, { "IsClosedText", "Состояние" }
