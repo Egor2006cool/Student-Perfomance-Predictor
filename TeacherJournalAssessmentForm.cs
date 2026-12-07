@@ -26,6 +26,8 @@ namespace StudentPerformancePredictor
         private readonly DataGridView _studentsGrid;
         private readonly DataGridView _assignmentsGrid;
         private readonly Label _selectedStudentLabel;
+        private Button _assignLibraryButton;
+        private Button _newTaskButton;
         private bool _refreshing;
 
         public JournalAssessmentForm(TeacherWorkspaceDataService data, WorkspaceJournalRow journal)
@@ -95,8 +97,8 @@ namespace StudentPerformancePredictor
                 Margin = Padding.Empty
             };
             AddToolbarButton(toolbar, "Веса категорий", () => EditCategoryWeights());
-            AddToolbarButton(toolbar, "Назначить из библиотеки", () => ShowAssignmentDialog(true));
-            AddToolbarButton(toolbar, "Новое задание", () => ShowAssignmentDialog(false));
+            _assignLibraryButton = AddToolbarButton(toolbar, "Назначить из библиотеки", () => ShowAssignmentDialog(true));
+            _newTaskButton = AddToolbarButton(toolbar, "Новое задание", () => ShowAssignmentDialog(false));
             AddToolbarButton(toolbar, "Добавить попытку", () => AddAttempt());
             AddToolbarButton(toolbar, "История попыток", () => ShowAttemptHistory());
             AddToolbarButton(toolbar, "Обновить", () => RefreshAll());
@@ -262,7 +264,7 @@ namespace StudentPerformancePredictor
             };
         }
 
-        private void AddToolbarButton(FlowLayoutPanel toolbar, string caption, Action action)
+        private Button AddToolbarButton(FlowLayoutPanel toolbar, string caption, Action action)
         {
             var button = new Button
             {
@@ -281,6 +283,7 @@ namespace StudentPerformancePredictor
             button.FlatAppearance.MouseOverBackColor = Color.FromArgb(68, 127, 250);
             button.Click += (s, e) => action();
             toolbar.Controls.Add(button);
+            return button;
         }
 
         private void RefreshAll()
@@ -289,6 +292,13 @@ namespace StudentPerformancePredictor
             try
             {
                 _refreshing = true;
+                List<WorkspaceJournalStudentRow> journalStudents = _data.GetJournalStudents(_journal.Id);
+                List<WorkspaceLookup> journalCategories = _data.GetJournalCategories(_journal.Id);
+                List<WorkspaceTaskTemplateRow> journalTemplates = _data.GetJournalTemplates(_journal.Id);
+                if (_newTaskButton != null)
+                    _newTaskButton.Enabled = journalStudents.Count > 0 && journalCategories.Count > 0;
+                if (_assignLibraryButton != null)
+                    _assignLibraryButton.Enabled = journalStudents.Count > 0 && journalCategories.Count > 0 && journalTemplates.Count > 0;
                 _studentsGrid.DataSource = _data.GetJournalStudentSummaries(_journal.Id);
                 ConfigureGridColumns(_studentsGrid, new Dictionary<string, string>
                 {
