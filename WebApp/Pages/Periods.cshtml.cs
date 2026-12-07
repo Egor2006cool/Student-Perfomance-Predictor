@@ -1,0 +1,76 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using StudentPerformance.Web.Data;
+
+namespace StudentPerformance.Web.Pages;
+
+public sealed class PeriodsModel : PageModel
+{
+    private readonly WorkspaceDb _db;
+
+    public PeriodsModel(WorkspaceDb db) => _db = db;
+
+    public DashboardSummary Summary { get; private set; } = new();
+    public List<YearRow> Years { get; private set; } = new();
+    public List<PeriodRow> Periods { get; private set; } = new();
+
+    [BindProperty] public string YearName { get; set; } = "";
+    [BindProperty] public DateTime YearStart { get; set; } = new(2026, 9, 1);
+    [BindProperty] public DateTime YearEnd { get; set; } = new(2027, 8, 31);
+    [BindProperty] public int AcademicYearId { get; set; }
+    [BindProperty] public string PeriodName { get; set; } = "";
+    [BindProperty] public DateTime PeriodStart { get; set; } = new(2026, 9, 1);
+    [BindProperty] public DateTime PeriodEnd { get; set; } = new(2026, 12, 31);
+
+    public void OnGet() => LoadData();
+
+    public IActionResult OnPostCreateYear()
+    {
+        if (string.IsNullOrWhiteSpace(YearName)) ModelState.AddModelError(nameof(YearName), "Укажите название учебного года.");
+        if (YearEnd < YearStart) ModelState.AddModelError(nameof(YearEnd), "Дата окончания должна быть позже даты начала.");
+        if (!ModelState.IsValid) { LoadData(); return Page(); }
+
+        try
+        {
+            _db.CreateAcademicYear(YearName, YearStart, YearEnd);
+            TempData["Success"] = "Учебный год создан.";
+            return RedirectToPage();
+        }
+        catch (Exception ex)
+        {
+            ModelState.AddModelError(string.Empty, "Не удалось создать учебный год: " + ex.Message);
+            LoadData();
+            return Page();
+        }
+    }
+
+    public IActionResult OnPostCreatePeriod()
+    {
+        if (AcademicYearId <= 0) ModelState.AddModelError(nameof(AcademicYearId), "Выберите учебный год.");
+        if (string.IsNullOrWhiteSpace(PeriodName)) ModelState.AddModelError(nameof(PeriodName), "Укажите название периода.");
+        if (PeriodEnd < PeriodStart) ModelState.AddModelError(nameof(PeriodEnd), "Дата окончания должна быть позже даты начала.");
+        if (!ModelState.IsValid) { LoadData(); return Page(); }
+
+        try
+        {
+            _db.CreateStudyPeriod(AcademicYearId, PeriodName, PeriodStart, PeriodEnd);
+            TempData["Success"] = "Учебный период создан.";
+            return RedirectToPage();
+        }
+        catch (Exception ex)
+        {
+            ModelState.AddModelError(string.Empty, "Не удалось создать период: " + ex.Message);
+            LoadData();
+            return Page();
+        }
+    }
+
+    private void LoadData()
+    {
+        Summary = _db.GetDashboard();
+        if (!Summary.Database.Ready) return;
+        Years = _db.GetYears();
+        Periods = _db.GetPeriods();
+        if (AcademicYearId <= 0) AcademicYearId = Years.FirstOrDefault()?.Id ?? 0;
+    }
+}

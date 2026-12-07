@@ -1,0 +1,75 @@
+@page
+@model GroupsModel
+@{
+    ViewData["Title"] = "Группы и студенты";
+    ViewData["Section"] = "Группы и студенты";
+}
+<div class="page-title-row"><div><div class="eyebrow">УЧЕБНАЯ СТРУКТУРА</div><h1>Группы и студенты</h1><p>Управление группами и составом на конкретный учебный период.</p></div><span class="page-count">@Model.Groups.Count групп</span></div>
+@if (TempData["Success"] is string success) { <div class="notice notice-success compact"><div class="notice-icon">✓</div><div><strong>@success</strong></div></div> }
+@if (!Model.Summary.Database.Ready) { <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>База данных недоступна</strong><p>@Model.Summary.Database.Message</p></div></div> }
+else
+{
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="content-grid">
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Учебные группы</h2><p>Выберите группу, чтобы увидеть её состав.</p></div></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Код группы</th><th>Название / направление</th><th>Студентов</th><th></th></tr></thead>
+                    <tbody>
+                    @if (Model.Groups.Count == 0) { <tr><td colspan="4" class="empty-cell">Групп пока нет. Создайте первую с помощью формы справа.</td></tr> }
+                    @foreach (var group in Model.Groups)
+                    {
+                        <tr class="@(group.Id == Model.SelectedGroupId ? "selected-row" : "")">
+                            <td><strong>@group.Code</strong></td><td>@(string.IsNullOrWhiteSpace(group.Name) ? "—" : group.Name)</td><td>@group.StudentCount</td>
+                            <td><a class="table-action" asp-page="/Groups" asp-route-groupId="@group.Id">Открыть →</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="panel-subheading"><div><h3>Состав выбранной группы</h3><p>Учитываются отдельные записи о зачислении за каждый период.</p></div></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Студент</th><th>Учебный период</th><th>Добавлен</th></tr></thead>
+                    <tbody>
+                    @if (Model.Memberships.Count == 0) { <tr><td colspan="3" class="empty-cell">Выберите группу или добавьте в неё первого студента.</td></tr> }
+                    @foreach (var member in Model.Memberships)
+                    {
+                        <tr><td><strong>@member.FullName</strong></td><td>@member.PeriodName</td><td>@member.CreatedAt</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <div class="stack">
+            <section class="panel">
+                <div class="panel-heading"><div><h2>Создать группу</h2><p>Код группы должен быть уникальным.</p></div></div>
+                <form method="post" asp-page-handler="CreateGroup" class="form-stack">
+                    <label asp-for="NewGroupCode">Код или номер группы</label><input asp-for="NewGroupCode" placeholder="Например, ИС-21" required />
+                    <label asp-for="NewGroupName">Название / направление</label><input asp-for="NewGroupName" placeholder="Информационные системы" />
+                    <button class="btn btn-primary" type="submit">Создать группу</button>
+                </form>
+            </section>
+            <section class="panel">
+                <div class="panel-heading"><div><h2>Добавить студента</h2><p>Студент привязывается к группе и периоду.</p></div></div>
+                @if (Model.Groups.Count == 0 || Model.Periods.Count == 0)
+                {
+                    <div class="inline-warning">Сначала создайте хотя бы одну группу и один открытый учебный период.</div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="AddStudent" class="form-stack">
+                        <label asp-for="StudentFullName">ФИО студента</label><input asp-for="StudentFullName" placeholder="Иванов Иван Иванович" required />
+                        <label asp-for="GroupId">Учебная группа</label>
+                        <select asp-for="GroupId"><option value="">Выберите группу</option>@foreach (var group in Model.Groups) { <option value="@group.Id">@group.Code — @group.Name</option> }</select>
+                        <label asp-for="StudyPeriodId">Учебный период</label>
+                        <select asp-for="StudyPeriodId"><option value="">Выберите период</option>@foreach (var period in Model.Periods) { <option value="@period.Id">@period.Name</option> }</select>
+                        <label class="checkbox-row"><input asp-for="ReuseExisting" /> Использовать существующую карточку с таким ФИО</label>
+                        <button class="btn btn-primary" type="submit">Добавить студента</button>
+                    </form>
+                }
+            </section>
+        </div>
+    </div>
+}

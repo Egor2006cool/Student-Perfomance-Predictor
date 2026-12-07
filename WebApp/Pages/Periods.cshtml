@@ -1,0 +1,69 @@
+@page
+@model PeriodsModel
+@{
+    ViewData["Title"] = "Учебные периоды";
+    ViewData["Section"] = "Учебные периоды";
+}
+<div class="page-title-row"><div><div class="eyebrow">УЧЕБНАЯ СТРУКТУРА</div><h1>Учебные периоды</h1><p>Учебные годы, семестры и другие периоды обучения.</p></div><span class="page-count">@Model.Periods.Count периодов</span></div>
+@if (TempData["Success"] is string success) { <div class="notice notice-success compact"><div class="notice-icon">✓</div><div><strong>@success</strong></div></div> }
+@if (!Model.Summary.Database.Ready) { <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>База данных недоступна</strong><p>@Model.Summary.Database.Message</p></div></div> }
+else
+{
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="content-grid">
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Список учебных периодов</h2><p>Семестр или другой отрезок обучения связан с одним учебным годом.</p></div></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Учебный год</th><th>Период</th><th>Начало</th><th>Окончание</th><th>Статус</th></tr></thead>
+                    <tbody>
+                    @if (Model.Periods.Count == 0) { <tr><td colspan="5" class="empty-cell">Периодов пока нет. Сначала создайте учебный год.</td></tr> }
+                    @foreach (var period in Model.Periods)
+                    {
+                        <tr><td>@period.YearName</td><td><strong>@period.Name</strong></td><td>@period.StartDate</td><td>@period.EndDate</td><td><span class="status-tag @(period.IsClosed ? "muted" : "green")">@(period.IsClosed ? "Завершён" : "Открыт")</span></td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <div class="panel-subheading"><div><h3>Учебные годы</h3><p>Родительские записи для учебных периодов.</p></div></div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Название</th><th>Начало</th><th>Окончание</th></tr></thead>
+                    <tbody>
+                    @if (Model.Years.Count == 0) { <tr><td colspan="3" class="empty-cell">Учебные годы пока не созданы.</td></tr> }
+                    @foreach (var year in Model.Years) { <tr><td><strong>@year.Name</strong></td><td>@year.StartDate</td><td>@year.EndDate</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <div class="stack">
+            <section class="panel">
+                <div class="panel-heading"><div><h2>Создать учебный год</h2><p>Например, 2026/2027.</p></div></div>
+                <form method="post" asp-page-handler="CreateYear" class="form-stack">
+                    <label asp-for="YearName">Название</label><input asp-for="YearName" placeholder="2026/2027" required />
+                    <label asp-for="YearStart">Дата начала</label><input asp-for="YearStart" type="date" />
+                    <label asp-for="YearEnd">Дата окончания</label><input asp-for="YearEnd" type="date" />
+                    <button class="btn btn-primary" type="submit">Создать учебный год</button>
+                </form>
+            </section>
+            <section class="panel">
+                <div class="panel-heading"><div><h2>Добавить период</h2><p>Период должен принадлежать учебному году.</p></div></div>
+                @if (Model.Years.Count == 0)
+                {
+                    <div class="inline-warning">Сначала создайте учебный год.</div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="CreatePeriod" class="form-stack">
+                        <label asp-for="AcademicYearId">Учебный год</label>
+                        <select asp-for="AcademicYearId">@foreach (var year in Model.Years) { <option value="@year.Id">@year.Name</option> }</select>
+                        <label asp-for="PeriodName">Название периода</label><input asp-for="PeriodName" placeholder="Первый семестр" required />
+                        <label asp-for="PeriodStart">Дата начала</label><input asp-for="PeriodStart" type="date" />
+                        <label asp-for="PeriodEnd">Дата окончания</label><input asp-for="PeriodEnd" type="date" />
+                        <button class="btn btn-primary" type="submit">Добавить период</button>
+                    </form>
+                }
+            </section>
+        </div>
+    </div>
+}

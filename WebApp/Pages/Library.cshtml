@@ -1,0 +1,85 @@
+@page
+@model LibraryModel
+@{
+    ViewData["Title"] = "Библиотека";
+    ViewData["Section"] = "Библиотека";
+}
+<div class="page-title-row"><div><div class="eyebrow">МАТЕРИАЛЫ ПРЕПОДАВАТЕЛЯ</div><h1>Библиотека</h1><p>Дисциплины, категории оценивания и повторно используемые шаблоны заданий.</p></div><span class="page-count">@Model.Disciplines.Count дисциплин</span></div>
+@if (TempData["Success"] is string success) { <div class="notice notice-success compact"><div class="notice-icon">✓</div><div><strong>@success</strong></div></div> }
+@if (!Model.Summary.Database.Ready) { <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>База данных недоступна</strong><p>@Model.Summary.Database.Message</p></div></div> }
+else
+{
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="library-toolbar panel">
+        <form method="get" class="discipline-filter">
+            <label for="disciplineId">Выбранная дисциплина</label>
+            <select id="disciplineId" name="disciplineId" onchange="this.form.submit()">
+                <option value="">Выберите дисциплину</option>
+                @foreach (var item in Model.Disciplines) { <option value="@item.Id" selected="@(item.Id == Model.SelectedDisciplineId)">@item.Name</option> }
+            </select>
+        </form>
+        <div class="toolbar-note">Категории и шаблоны принадлежат конкретной дисциплине.</div>
+    </div>
+
+    <div class="library-grid">
+        <div class="stack">
+            <section class="panel">
+                <div class="panel-heading"><div><h2>Дисциплины</h2><p>Личная библиотека учебных предметов.</p></div></div>
+                <div class="table-wrap">
+                    <table><thead><tr><th>Дисциплина</th><th>Описание</th></tr></thead><tbody>
+                    @if (Model.Disciplines.Count == 0) { <tr><td colspan="2" class="empty-cell">Дисциплин пока нет.</td></tr> }
+                    @foreach (var item in Model.Disciplines) { <tr class="@(item.Id == Model.SelectedDisciplineId ? "selected-row" : "")"><td><a class="table-action" asp-page="/Library" asp-route-disciplineId="@item.Id">@item.Name</a></td><td>@(string.IsNullOrWhiteSpace(item.Description) ? "—" : item.Description)</td></tr> }
+                    </tbody></table>
+                </div>
+                <form method="post" asp-page-handler="CreateDiscipline" class="form-stack form-divider">
+                    <h3>Новая дисциплина</h3>
+                    <label asp-for="DisciplineName">Название</label><input asp-for="DisciplineName" placeholder="Например, Высшая математика" required />
+                    <label asp-for="DisciplineDescription">Описание</label><textarea asp-for="DisciplineDescription" rows="2" placeholder="Необязательно"></textarea>
+                    <button class="btn btn-primary" type="submit">Добавить дисциплину</button>
+                </form>
+            </section>
+            @if (Model.SelectedDisciplineId > 0)
+            {
+                <section class="panel">
+                    <div class="panel-heading"><div><h2>Категории</h2><p>Для @Model.Disciplines.First(d => d.Id == Model.SelectedDisciplineId).Name</p></div><span class="chip">@Model.Categories.Count</span></div>
+                    <div class="category-list">
+                    @if (Model.Categories.Count == 0) { <div class="empty-state">Создайте первую категорию ниже.</div> }
+                    @foreach (var item in Model.Categories) { <div class="category-item"><span class="category-mark"></span><strong>@item.Name</strong><small>@Model.Templates.Count(t => t.CategoryId == item.Id) шаблонов</small></div> }
+                    </div>
+                    <form method="post" asp-page-handler="CreateCategory" class="form-stack form-divider">
+                        <input type="hidden" asp-for="DisciplineId" />
+                        <label asp-for="CategoryName">Название новой категории</label><input asp-for="CategoryName" placeholder="Контрольные работы" required />
+                        <button class="btn btn-primary" type="submit">Добавить категорию</button>
+                    </form>
+                </section>
+            }
+        </div>
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Шаблоны заданий</h2><p>Шаблоны используются при назначении заданий в журнале.</p></div><span class="chip">@Model.Templates.Count</span></div>
+            @if (Model.SelectedDisciplineId <= 0)
+            {
+                <div class="empty-state large">Сначала создайте или выберите дисциплину слева.</div>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table><thead><tr><th>Задание</th><th>Категория</th><th>Важность</th></tr></thead><tbody>
+                    @if (Model.Templates.Count == 0) { <tr><td colspan="3" class="empty-cell">Шаблонов пока нет. Создайте первый ниже.</td></tr> }
+                    @foreach (var item in Model.Templates) { <tr><td><strong>@item.Title</strong><small class="table-description">@item.Description</small></td><td>@item.CategoryName</td><td><span class="importance">@item.Importance / 100</span></td></tr> }
+                    </tbody></table>
+                </div>
+                <form method="post" asp-page-handler="CreateTemplate" class="form-stack form-divider">
+                    <input type="hidden" asp-for="DisciplineId" />
+                    <h3>Новый шаблон задания</h3>
+                    <label asp-for="TaskTitle">Название</label><input asp-for="TaskTitle" placeholder="Практическая работа №1" required />
+                    <label asp-for="CategoryId">Категория</label>
+                    <select asp-for="CategoryId"><option value="">Выберите категорию</option>@foreach (var item in Model.Categories) { <option value="@item.Id">@item.Name</option> }</select>
+                    <label asp-for="TaskDescription">Описание</label><textarea asp-for="TaskDescription" rows="3" placeholder="Условия или краткое описание"></textarea>
+                    <label asp-for="Importance">Относительная важность (1–100)</label><input asp-for="Importance" type="number" min="1" max="100" />
+                    <p class="form-hint">Важность используется для взвешивания заданий внутри категории и не является процентом.</p>
+                    <button class="btn btn-primary" type="submit" disabled="@(Model.Categories.Count == 0)">Сохранить шаблон</button>
+                </form>
+            }
+        </section>
+    </div>
+}

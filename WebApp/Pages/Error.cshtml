@@ -1,0 +1,11 @@
+@page
+@{
+    ViewData["Title"] = "Ошибка";
+    ViewData["Section"] = "Ошибка";
+}
+<section class="panel error-panel">
+    <div class="eyebrow">СИСТЕМНОЕ СООБЩЕНИЕ</div>
+    <h1>Не удалось обработать запрос</h1>
+    <p>Произошла непредвиденная ошибка. Вернитесь на обзор и попробуйте ещё раз.</p>
+    <a class="btn btn-primary" asp-page="/Index">Вернуться на обзор</a>
+</section>

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] — Student Performance Predictor</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <a class="brand" asp-page="/Index">
+                <span class="brand-mark">SP</span>
+                <span><strong>Student Performance</strong><small>Преподавательский кабинет</small></span>
+            </a>
+            <div class="nav-caption">РАБОЧАЯ ОБЛАСТЬ</div>
+            <nav class="main-nav">
+                <a asp-page="/Index" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Index" ? "active" : "")"><span>⌂</span> Обзор</a>
+                <a asp-page="/Groups" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Groups" ? "active" : "")"><span>▤</span> Группы и студенты</a>
+                <a asp-page="/Periods" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Periods" ? "active" : "")"><span>◷</span> Учебные периоды</a>
+                <a asp-page="/Library" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Library" ? "active" : "")"><span>▣</span> Библиотека</a>
+                <a asp-page="/Journals" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Journals" ? "active" : "")"><span>▦</span> Журналы</a>
+            </nav>
+            <div class="sidebar-bottom">
+                <span class="local-indicator"></span>
+                <div><strong>Локальный режим</strong><small>Доступ только с этого компьютера</small></div>
+            </div>
+        </aside>
+        <main class="main-area">
+            <header class="topbar">
+                <div><span class="eyebrow">STUDENT PERFORMANCE PREDICTOR</span><strong>@ViewData["Section"]</strong></div>
+                <span class="local-pill"><span></span> Локальное приложение</span>
+            </header>
+            <div class="page-content">
+                @RenderBody()
+            </div>
+            <footer class="footer">Student Performance Predictor <span>·</span> Веб-кабинет преподавателя · Первая миграционная версия</footer>
+        </main>
+    </div>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>
