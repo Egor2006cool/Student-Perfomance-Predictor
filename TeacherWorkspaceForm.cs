@@ -36,13 +36,14 @@ namespace StudentPerformancePredictor
         private readonly DataGridView _categoriesGrid;
         private readonly DataGridView _templatesGrid;
         private readonly DataGridView _journalsGrid;
-        private readonly ComboBox _disciplineSelector;
+        private readonly DarkComboBox _disciplineSelector;
         private readonly Color _background = Color.FromArgb(8, 14, 32);
         private readonly Color _surface = Color.FromArgb(15, 28, 58);
         private readonly Color _surfaceAlt = Color.FromArgb(20, 38, 73);
         private readonly Color _accent = Color.FromArgb(45, 111, 245);
         private readonly Color _text = Color.FromArgb(237, 243, 255);
         private readonly Color _muted = Color.FromArgb(151, 168, 198);
+        private readonly Color _emptyStateText = Color.FromArgb(178, 191, 212);
 
         public TeacherWorkspaceForm()
         {
@@ -82,12 +83,12 @@ namespace StudentPerformancePredictor
             var refresh = CreateButton("Обновить данные", Color.FromArgb(37, 61, 105));
             refresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             refresh.Size = new Size(160, 38);
-            refresh.Location = new Point(Width - 205, 26);
+            refresh.Location = new Point(Width - 205, 29);
             refresh.Click += (s, e) => RefreshAll();
             header.Controls.Add(title);
             header.Controls.Add(subtitle);
             header.Controls.Add(refresh);
-            header.Resize += (s, e) => refresh.Location = new Point(header.ClientSize.Width - refresh.Width - 24, 26);
+            header.Resize += (s, e) => refresh.Location = new Point(header.ClientSize.Width - refresh.Width - 24, 29);
             Controls.Add(header);
 
             _tabHost = new Panel
@@ -134,7 +135,7 @@ namespace StudentPerformancePredictor
             _categoriesGrid = CreateGrid();
             _templatesGrid = CreateGrid();
             _journalsGrid = CreateGrid();
-            _disciplineSelector = new ComboBox
+            _disciplineSelector = new DarkComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 DrawMode = DrawMode.OwnerDrawFixed,
@@ -270,13 +271,15 @@ namespace StudentPerformancePredictor
             left.Dock = DockStyle.Fill;
             left.Controls.Add(CreateGridHost(_groupsGrid, "Список групп пуст. Нажмите «Добавить группу», чтобы создать первую группу."));
             AddCardTitle(left, "Учебные группы");
+            AddSubtleOutline(left);
             _groupsGrid.SelectionChanged += (s, e) => RefreshMembers();
             split.Panel1.Controls.Add(left);
 
             var right = CreateCard(new Point(0, 0), new Size(600, 500));
             right.Dock = DockStyle.Fill;
-            right.Controls.Add(CreateGridHost(_membersGrid, "Выберите группу слева, чтобы увидеть список студентов."));
+            right.Controls.Add(CreateGridHost(_membersGrid, "Выберите группу слева,\nчтобы увидеть список студентов."));
             AddCardTitle(right, "Студенты выбранной группы");
+            AddSubtleOutline(right);
             split.Panel2.Controls.Add(right);
 
             page.Controls.Add(split);
@@ -298,7 +301,7 @@ namespace StudentPerformancePredictor
                 Orientation = Orientation.Horizontal,
                 Panel1MinSize = 150,
                 Panel2MinSize = 180,
-                SplitterDistance = 250,
+                SplitterDistance = 205,
                 BackColor = _background,
                 BorderStyle = BorderStyle.None,
                 Dock = DockStyle.Fill
@@ -307,12 +310,14 @@ namespace StudentPerformancePredictor
             yearsCard.Dock = DockStyle.Fill;
             yearsCard.Controls.Add(CreateGridHost(_yearsGrid, "Учебные годы ещё не созданы. Нажмите «Создать учебный год»."));
             AddCardTitle(yearsCard, "Учебные годы");
+            AddSubtleOutline(yearsCard);
             split.Panel1.Controls.Add(yearsCard);
 
             var periodsCard = CreateCard(new Point(0, 0), new Size(900, 300));
             periodsCard.Dock = DockStyle.Fill;
             periodsCard.Controls.Add(CreateGridHost(_periodsGrid, "Добавьте или выберите учебный год, затем создайте учебный период."));
             AddCardTitle(periodsCard, "Семестры и другие периоды");
+            AddSubtleOutline(periodsCard);
             split.Panel2.Controls.Add(periodsCard);
             page.Controls.Add(split);
             toolbar.BringToFront();
@@ -365,6 +370,7 @@ namespace StudentPerformancePredictor
             addCategory.Click += (s, e) => AddCategory();
             catToolbar.Controls.Add(addCategory);
             categoriesCard.Controls.Add(CreateGridHost(_categoriesGrid, "Категорий пока нет. Нажмите «+ Категория», чтобы создать первую."));
+            AddSubtleOutline(categoriesCard);
             categoriesCard.Controls.Add(catToolbar);
             catToolbar.BringToFront();
             split.Panel1.Controls.Add(categoriesCard);
@@ -380,6 +386,7 @@ namespace StudentPerformancePredictor
             addTemplate.Click += (s, e) => AddTaskTemplate();
             taskToolbar.Controls.Add(addTemplate);
             templatesCard.Controls.Add(CreateGridHost(_templatesGrid, "Шаблонов заданий пока нет. Нажмите «+ Задание», чтобы добавить первое."));
+            AddSubtleOutline(templatesCard);
             templatesCard.Controls.Add(taskToolbar);
             taskToolbar.BringToFront();
             split.Panel2.Controls.Add(templatesCard);
@@ -399,6 +406,7 @@ namespace StudentPerformancePredictor
             card.Dock = DockStyle.Fill;
             card.Controls.Add(CreateGridHost(_journalsGrid, "Учебных журналов пока нет. Нажмите «Создать учебный журнал», чтобы начать."));
             AddCardTitle(card, "Дисциплина · группа · учебный период");
+            AddSubtleOutline(card);
             page.Controls.Add(card);
             toolbar.BringToFront();
         }
@@ -506,7 +514,7 @@ namespace StudentPerformancePredictor
             {
                 Dock = DockStyle.Fill,
                 BackColor = _surface,
-                Padding = new Padding(0, 2, 0, 0)
+                Padding = new Padding(4, 4, 6, 4)
             };
 
             grid.Dock = DockStyle.Fill;
@@ -516,7 +524,7 @@ namespace StudentPerformancePredictor
             {
                 Dock = DockStyle.Fill,
                 Text = emptyText,
-                ForeColor = _muted,
+                ForeColor = _emptyStateText,
                 BackColor = _surface,
                 Font = new Font("Segoe UI", 10f),
                 TextAlign = ContentAlignment.MiddleCenter,
@@ -650,9 +658,10 @@ namespace StudentPerformancePredictor
                 ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
                 RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
                 CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-                ColumnHeadersHeight = 40,
+                ColumnHeadersHeight = 42,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
                 ScrollBars = ScrollBars.Vertical,
+                ColumnHeadersVisible = true,
                 ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
                 {
                     BackColor = Color.FromArgb(27, 45, 76),
@@ -664,17 +673,17 @@ namespace StudentPerformancePredictor
                 },
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
-                    BackColor = _surfaceAlt,
+                    BackColor = Color.FromArgb(18, 33, 60),
                     ForeColor = _text,
-                    SelectionBackColor = Color.FromArgb(39, 68, 112),
+                    SelectionBackColor = Color.FromArgb(33, 54, 88),
                     SelectionForeColor = Color.White,
                     Padding = new Padding(10, 4, 8, 4)
                 },
                 AlternatingRowsDefaultCellStyle = new DataGridViewCellStyle
                 {
-                    BackColor = Color.FromArgb(17, 33, 62),
+                    BackColor = Color.FromArgb(15, 29, 53),
                     ForeColor = _text,
-                    SelectionBackColor = Color.FromArgb(39, 68, 112),
+                    SelectionBackColor = Color.FromArgb(33, 54, 88),
                     SelectionForeColor = Color.White
                 },
                 AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
@@ -843,13 +852,31 @@ namespace StudentPerformancePredictor
 
         private void SetHeaders(DataGridView grid, Dictionary<string, string> headers)
         {
-            if (grid.Columns.Count == 0) return;
+            // Некоторые WinForms-сборки создают колонки после назначения DataSource.
+            // Принудительно включаем заголовки и применяем подписи после каждой привязки.
+            grid.ColumnHeadersVisible = true;
+            grid.EnableHeadersVisualStyles = false;
+            grid.ColumnHeadersHeight = 42;
+            if (grid.Columns.Count == 0)
+            {
+                grid.Invalidate();
+                return;
+            }
+
             foreach (DataGridViewColumn column in grid.Columns)
             {
                 string header;
-                if (headers.TryGetValue(column.DataPropertyName, out header))
+                string propertyName = String.IsNullOrEmpty(column.DataPropertyName)
+                    ? column.Name
+                    : column.DataPropertyName;
+
+                if (headers.TryGetValue(propertyName, out header))
                     column.HeaderText = header;
+
+                column.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
             }
+
+            grid.Invalidate();
         }
 
         private void HideColumn(DataGridView grid, string name)
@@ -1193,7 +1220,7 @@ namespace StudentPerformancePredictor
 
         private ComboBox DialogCombo(List<WorkspaceLookup> items, int x, int y, int width)
         {
-            var combo = new ComboBox
+            var combo = new DarkComboBox
             {
                 Location = new Point(x, y),
                 Width = width,
@@ -1218,6 +1245,66 @@ namespace StudentPerformancePredictor
             MessageBox.Show(this, caption + ":\n" + ex.Message, "Кабинет преподавателя", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
+
+    /// <summary>
+    /// ComboBox with a dark-painted drop-down button and border.
+    /// Keeps the standard WinForms drop-down behavior.
+    /// </summary>
+    internal sealed class DarkComboBox : ComboBox
+    {
+        private const int WmPaint = 0x000F;
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+
+            if (m.Msg == WmPaint && IsHandleCreated && Width > 0 && Height > 0)
+                PaintDarkChrome();
+        }
+
+        private void PaintDarkChrome()
+        {
+            using (Graphics graphics = Graphics.FromHwnd(Handle))
+            {
+                int buttonWidth = Math.Min(26, Math.Max(20, SystemInformation.VerticalScrollBarWidth));
+                Rectangle buttonBounds = new Rectangle(
+                    Math.Max(0, ClientSize.Width - buttonWidth - 1),
+                    1,
+                    Math.Min(buttonWidth, ClientSize.Width),
+                    Math.Max(0, ClientSize.Height - 2));
+
+                Color buttonColor = Enabled ? BackColor : Color.FromArgb(28, 38, 55);
+                Color borderColor = Focused
+                    ? Color.FromArgb(70, 101, 148)
+                    : Color.FromArgb(55, 74, 105);
+                Color arrowColor = Enabled
+                    ? Color.FromArgb(225, 233, 246)
+                    : Color.FromArgb(125, 137, 156);
+
+                using (var buttonBrush = new SolidBrush(buttonColor))
+                    graphics.FillRectangle(buttonBrush, buttonBounds);
+
+                using (var separatorPen = new Pen(Color.FromArgb(48, 67, 96)))
+                    graphics.DrawLine(separatorPen, buttonBounds.Left, 3, buttonBounds.Left, ClientSize.Height - 4);
+
+                int centerX = buttonBounds.Left + buttonBounds.Width / 2;
+                int centerY = ClientSize.Height / 2;
+                Point[] arrow =
+                {
+                    new Point(centerX - 4, centerY - 2),
+                    new Point(centerX + 4, centerY - 2),
+                    new Point(centerX, centerY + 3)
+                };
+
+                using (var arrowBrush = new SolidBrush(arrowColor))
+                    graphics.FillPolygon(arrowBrush, arrow);
+
+                using (var borderPen = new Pen(borderColor))
+                    graphics.DrawRectangle(borderPen, 0, 0, Math.Max(0, ClientSize.Width - 1), Math.Max(0, ClientSize.Height - 1));
+            }
+        }
+    }
+
 }
 
 namespace StudentPerformancePredictor.Services
