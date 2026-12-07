@@ -1,0 +1,203 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using StudentPerformance.Web.Data;
+
+namespace StudentPerformance.Web.Pages;
+
+public sealed class JournalModel : PageModel
+{
+    private readonly WorkspaceDb _db;
+
+    public JournalModel(WorkspaceDb db) => _db = db;
+
+    public JournalDetailHeader? Journal { get; private set; }
+    public List<JournalStudentRow> Students { get; private set; } = new();
+    public List<JournalStudentSummaryRow> StudentSummaries { get; private set; } = new();
+    public List<CategoryWeightRow> CategoryWeightsForView { get; private set; } = new();
+    public List<LookupRow> Categories { get; private set; } = new();
+    public List<TaskTemplateRow> Templates { get; private set; } = new();
+    public List<JournalAssignmentRow> Assignments { get; private set; } = new();
+    public Dictionary<int, List<JournalAttemptRow>> Attempts { get; private set; } = new();
+    public string? StudentFilter { get; private set; }
+    public string? LoadError { get; private set; }
+
+    [BindProperty]
+    public List<CategoryWeightInput> CategoryWeights { get; set; } = new();
+
+    [BindProperty]
+    public AssignmentInput Assignment { get; set; } = new();
+
+    [BindProperty]
+    public AttemptInput Attempt { get; set; } = new();
+
+    [BindProperty]
+    public GradeInput Grade { get; set; } = new();
+
+    [BindProperty]
+    public SelectionInput Selection { get; set; } = new();
+
+    public IActionResult OnGet(int id, string? studentId = null)
+    {
+        return LoadPage(id, studentId);
+    }
+
+    public IActionResult OnPostSaveWeights(int id)
+    {
+        try
+        {
+            var values = CategoryWeights.Select(x => new CategoryWeightRow
+            {
+                CategoryId = x.CategoryId,
+                WeightPercent = x.WeightPercent
+            }).ToList();
+
+            _db.SaveJournalCategoryWeights(id, values);
+            TempData["JournalNotice"] = "Веса категорий сохранены.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
+    public IActionResult OnPostAssignTask(int id)
+    {
+        try
+        {
+            _db.AssignTaskToStudents(
+                id,
+                Assignment.CategoryId,
+                Assignment.TemplateId,
+                Assignment.Title,
+                Assignment.Description,
+                Assignment.Importance,
+                Assignment.DueDate,
+                Assignment.StudentIds ?? new List<string>(),
+                Assignment.SaveToLibrary);
+
+            TempData["JournalNotice"] = "Задание назначено выбранным студентам. Для каждого создан отдельный экземпляр со снимком условий.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
+    public IActionResult OnPostAddAttempt(int id)
+    {
+        try
+        {
+            _db.AddTaskAttempt(id, Attempt.AssignedTaskId, Attempt.SubmittedAt, Attempt.Grade, Attempt.Feedback);
+            TempData["JournalNotice"] = "Попытка сохранена. Она появится в истории; для включения оценки в расчёт выберите её отдельно.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
+    public IActionResult OnPostUpdateGrade(int id)
+    {
+        try
+        {
+            if (!Grade.Value.HasValue)
+                throw new InvalidOperationException("Укажите целую оценку от 0 до 10.");
+
+            _db.UpdateTaskAttemptGrade(id, Grade.AttemptId, Grade.Value.Value, Grade.Feedback);
+            TempData["JournalNotice"] = "Оценка и комментарий сохранены.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
+    public IActionResult OnPostSelectAttempt(int id)
+    {
+        try
+        {
+            _db.SelectTaskAttempt(id, Selection.AssignedTaskId, Selection.AttemptId);
+            TempData["JournalNotice"] = "Выбранная попытка теперь участвует в расчёте текущей успеваемости.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
+    private IActionResult LoadPage(int id, string? studentId)
+    {
+        try
+        {
+            Journal = _db.GetJournal(id);
+            if (Journal is null) return NotFound();
+
+            Students = _db.GetJournalStudents(id);
+            StudentSummaries = _db.GetJournalStudentSummaries(id);
+            CategoryWeightsForView = _db.GetJournalCategoryWeights(id);
+            Categories = _db.GetJournalCategories(id);
+            Templates = _db.GetJournalTemplates(id);
+
+            StudentFilter = Students.Any(x => x.StudentId == studentId) ? studentId : null;
+            Assignments = _db.GetJournalAssignments(id, StudentFilter);
+
+            foreach (var assignment in Assignments)
+                Attempts[assignment.Id] = _db.GetTaskAttempts(id, assignment.Id);
+        }
+        catch (Exception ex)
+        {
+            LoadError = ex.Message;
+        }
+
+        return Page();
+    }
+}
+
+public sealed class CategoryWeightInput
+{
+    public int CategoryId { get; set; }
+    public int WeightPercent { get; set; }
+}
+
+public sealed class AssignmentInput
+{
+    public int CategoryId { get; set; }
+    public int? TemplateId { get; set; }
+    public string Title { get; set; } = "";
+    public string Description { get; set; } = "";
+    public int Importance { get; set; } = 50;
+    public DateTime? DueDate { get; set; }
+    public List<string> StudentIds { get; set; } = new();
+    public bool SaveToLibrary { get; set; }
+}
+
+public sealed class AttemptInput
+{
+    public int AssignedTaskId { get; set; }
+    public DateTime SubmittedAt { get; set; } = DateTime.Today;
+    public int? Grade { get; set; }
+    public string Feedback { get; set; } = "";
+}
+
+public sealed class GradeInput
+{
+    public int AttemptId { get; set; }
+    public int? Value { get; set; }
+    public string Feedback { get; set; } = "";
+}
+
+public sealed class SelectionInput
+{
+    public int AssignedTaskId { get; set; }
+    public int AttemptId { get; set; }
+}

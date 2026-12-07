@@ -96,3 +96,66 @@ public sealed class JournalRow
     public int StudentCount { get; set; }
     public string SettingsMode { get; set; } = "";
 }
+
+
+public sealed class JournalDetailHeader
+{
+    public int Id { get; set; }
+    public int DisciplineId { get; set; }
+    public int GroupId { get; set; }
+    public int StudyPeriodId { get; set; }
+    public string DisciplineName { get; set; } = "";
+    public string GroupCode { get; set; } = "";
+    public string PeriodName { get; set; } = "";
+    public string SettingsModeText { get; set; } = "";
+    public bool IsIndependentSettings { get; set; }
+    public int StudentCount { get; set; }
+}
+
+public sealed class JournalStudentRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+}
+
+public sealed class CategoryWeightRow
+{
+    public int CategoryId { get; set; }
+    public string CategoryName { get; set; } = "";
+    public int WeightPercent { get; set; }
+}
+
+public sealed class JournalAssignmentRow
+{
+    public int Id { get; set; }
+    public string StudentId { get; set; } = "";
+    public string StudentName { get; set; } = "";
+    public int CategoryId { get; set; }
+    public string CategoryName { get; set; } = "";
+    public string TaskTitle { get; set; } = "";
+    public int Importance { get; set; }
+    public string DueDate { get; set; } = "";
+    public int? SelectedGrade { get; set; }
+    public int AttemptCount { get; set; }
+    public int SelectedAttemptNumber { get; set; }
+}
+
+public sealed class JournalStudentSummaryRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string CurrentAverageText { get; set; } = "—";
+    public int GradedTasks { get; set; }
+    public int AssignedTasks { get; set; }
+    public decimal CoveragePercent { get; set; }
+}
+
+public sealed class JournalAttemptRow
+{
+    public int Id { get; set; }
+    public int AttemptNumber { get; set; }
+    public string SubmittedAt { get; set; } = "";
+    public int? Grade { get; set; }
+    public string Feedback { get; set; } = "";
+    public bool IsSelected { get; set; }
+}

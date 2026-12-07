@@ -4,21 +4,54 @@
     ViewData["Title"] = "Учебные журналы";
     ViewData["Section"] = "Учебные журналы";
 }
-<div class="page-title-row"><div><div class="eyebrow">УЧЁТ УСПЕВАЕМОСТИ</div><h1>Учебные журналы</h1><p>Каждый журнал связан с дисциплиной, учебной группой и периодом.</p></div><span class="page-count">@Model.Journals.Count журналов</span></div>
-@if (!Model.Summary.Database.Ready) { <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>База данных недоступна</strong><p>@Model.Summary.Database.Message</p></div></div> }
+<div class="page-title-row">
+    <div>
+        <div class="eyebrow">УЧЁТ УСПЕВАЕМОСТИ</div>
+        <h1>Учебные журналы</h1>
+        <p>Каждый журнал связан с дисциплиной, учебной группой и периодом.</p>
+    </div>
+    <span class="page-count">@Model.Journals.Count журнал(ов)</span>
+</div>
+
+@if (!Model.Summary.Database.Ready)
+{
+    <div class="notice notice-warning">
+        <div class="notice-icon">!</div>
+        <div><strong>База данных недоступна</strong><p>@Model.Summary.Database.Message</p></div>
+    </div>
+}
 else
 {
     <section class="panel">
-        <div class="panel-heading"><div><h2>Список журналов</h2><p>На этом этапе перенесён просмотр существующих журналов. Редактирование оценок и попыток — следующий модуль.</p></div></div>
+        <div class="panel-heading">
+            <div>
+                <h2>Список журналов</h2>
+                <p>Откройте журнал, чтобы работать с заданиями, оценками и историей попыток.</p>
+            </div>
+        </div>
         <div class="table-wrap">
-            <table><thead><tr><th>Дисциплина</th><th>Группа</th><th>Учебный период</th><th>Студентов</th><th>Настройки оценивания</th><th></th></tr></thead><tbody>
-            @if (Model.Journals.Count == 0) { <tr><td colspan="6" class="empty-cell">Журналов пока нет. Сначала заполните группы, периоды и дисциплины.</td></tr> }
-            @foreach (var item in Model.Journals)
-            {
-                <tr><td><strong>@item.DisciplineName</strong></td><td>@item.GroupCode</td><td>@item.PeriodName</td><td>@item.StudentCount</td><td><span class="status-tag blue">@item.SettingsMode</span></td><td><span class="muted-text">Подробный журнал — следующий этап</span></td></tr>
-            }
-            </tbody></table>
+            <table>
+                <thead>
+                    <tr><th>Дисциплина</th><th>Группа</th><th>Учебный период</th><th>Студентов</th><th>Настройки оценивания</th><th></th></tr>
+                </thead>
+                <tbody>
+                @if (Model.Journals.Count == 0)
+                {
+                    <tr><td colspan="6" class="empty-cell">Журналов пока нет. Сначала заполните группы, периоды и дисциплины.</td></tr>
+                }
+                @foreach (var item in Model.Journals)
+                {
+                    <tr>
+                        <td><strong>@item.DisciplineName</strong></td>
+                        <td>@item.GroupCode</td>
+                        <td>@item.PeriodName</td>
+                        <td>@item.StudentCount</td>
+                        <td><span class="status-tag blue">@item.SettingsMode</span></td>
+                        <td><a class="table-action" asp-page="/Journal" asp-route-id="@item.Id">Открыть журнал →</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
         </div>
     </section>
-    <div class="notice notice-info compact"><div class="notice-icon">i</div><div><strong>Следующий этап миграции</strong><p>Перенесу сюда экран конкретного журнала: список студентов, задания, история попыток, выбор учитываемой оценки и автоматический расчёт текущей средней.</p></div></div>
 }

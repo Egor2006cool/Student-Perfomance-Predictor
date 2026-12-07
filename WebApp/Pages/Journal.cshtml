@@ -1,0 +1,364 @@
+@page "{id:int}"
+@model JournalModel
+@{
+    ViewData["Title"] = "Журнал";
+    ViewData["Section"] = "Учебный журнал";
+    var journal = Model.Journal;
+}
+<div class="page-title-row journal-title-row">
+    <div>
+        <div class="eyebrow">УЧЁТ УСПЕВАЕМОСТИ</div>
+        <h1>@(journal?.DisciplineName ?? "Учебный журнал")</h1>
+        <p>Группа <strong>@journal?.GroupCode</strong> · @journal?.PeriodName</p>
+    </div>
+    <a class="btn btn-secondary" asp-page="/Journals">← Все журналы</a>
+</div>
+
+@if (TempData["JournalNotice"] is string notice)
+{
+    <div class="notice notice-success"><div class="notice-icon">✓</div><div><strong>@notice</strong></div></div>
+}
+@if (TempData["JournalError"] is string error)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось выполнить действие</strong><p>@error</p></div></div>
+}
+@if (Model.LoadError is not null)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось загрузить журнал</strong><p>@Model.LoadError</p><p>Проверьте, что старая настольная версия уже создала таблицы журнала в students.db.</p></div></div>
+}
+else if (journal is not null)
+{
+    <div class="journal-meta-row">
+        <span class="status-tag blue">@journal.SettingsModeText</span>
+        <span class="muted-text">@journal.StudentCount студентов в учебной группе</span>
+        <span class="muted-text">Оценки: целые числа от 0 до 10</span>
+    </div>
+
+    <section class="panel journal-summary-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Текущая успеваемость</h2>
+                <p>Учитываются только оценки из выбранных попыток. Неоценённые задания не превращаются в нули.</p>
+            </div>
+            <span class="page-count">@Model.StudentSummaries.Count студент(ов)</span>
+        </div>
+        <div class="table-wrap">
+            <table class="journal-student-table">
+                <thead><tr><th>Студент</th><th>Текущая средняя</th><th>Работ в расчёте</th><th>Назначено</th><th>Покрытие весов категорий</th><th></th></tr></thead>
+                <tbody>
+                @if (Model.StudentSummaries.Count == 0)
+                {
+                    <tr><td colspan="6" class="empty-cell">В этой группе пока нет студентов за выбранный период.</td></tr>
+                }
+                @foreach (var student in Model.StudentSummaries)
+                {
+                    <tr class="@(Model.StudentFilter == student.StudentId ? "selected-row" : "")">
+                        <td><strong>@student.FullName</strong></td>
+                        <td><strong class="grade-value">@student.CurrentAverageText</strong></td>
+                        <td>@student.GradedTasks</td>
+                        <td>@student.AssignedTasks</td>
+                        <td>@student.CoveragePercent.ToString("0")%</td>
+                        <td>
+                            @if (Model.StudentFilter == student.StudentId)
+                            {
+                                <a class="table-action" asp-page="/Journal" asp-route-id="@journal.Id">Показать всех</a>
+                            }
+                            else
+                            {
+                                <a class="table-action" asp-page="/Journal" asp-route-id="@journal.Id" asp-route-studentId="@student.StudentId">Работы студента →</a>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <div class="journal-columns">
+        <div class="journal-main-column">
+            <section class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <h2>Назначенные задания и попытки</h2>
+                        <p>
+                            @if (Model.StudentFilter is null)
+                            {
+                                <text>Показаны задания всех студентов.</text>
+                            }
+                            else
+                            {
+                                <text>Показаны задания выбранного студента.</text>
+                            }
+                        </p>
+                    </div>
+                    <span class="page-count">@Model.Assignments.Count заданий</span>
+                </div>
+                @if (Model.Assignments.Count == 0)
+                {
+                    <div class="empty-state">Заданий пока нет. Создайте назначение в панели справа.</div>
+                }
+                else
+                {
+                    <div class="assignment-list">
+                    @foreach (var assignment in Model.Assignments)
+                    {
+                        var attempts = Model.Attempts.TryGetValue(assignment.Id, out var savedAttempts)
+                            ? savedAttempts
+                            : new List<JournalAttemptRow>();
+                        <article class="assignment-card">
+                            <div class="assignment-card-heading">
+                                <div>
+                                    <span class="assignment-category">@assignment.CategoryName</span>
+                                    <h3>@assignment.TaskTitle</h3>
+                                    <p>@assignment.StudentName</p>
+                                </div>
+                                <div class="assignment-grade">
+                                    @if (assignment.SelectedGrade.HasValue)
+                                    {
+                                        <strong>@assignment.SelectedGrade.Value/10</strong>
+                                        <small>Попытка №@assignment.SelectedAttemptNumber</small>
+                                    }
+                                    else
+                                    {
+                                        <strong>—</strong>
+                                        <small>Нет учитываемой оценки</small>
+                                    }
+                                </div>
+                            </div>
+                            <div class="assignment-meta">
+                                <span>Важность: <strong>@assignment.Importance / 100</strong></span>
+                                <span>Попыток: <strong>@assignment.AttemptCount</strong></span>
+                                @if (!string.IsNullOrWhiteSpace(assignment.DueDate))
+                                {
+                                    <span>Срок: <strong>@assignment.DueDate</strong></span>
+                                }
+                            </div>
+
+                            <details class="attempt-details" open>
+                                <summary>История попыток (@attempts.Count)</summary>
+                                @if (attempts.Count == 0)
+                                {
+                                    <p class="form-hint attempt-empty">Попытки ещё не добавлены.</p>
+                                }
+                                else
+                                {
+                                    <div class="attempt-list">
+                                    @foreach (var savedAttempt in attempts)
+                                    {
+                                        <div class="attempt-row @(savedAttempt.IsSelected ? "attempt-selected" : "")">
+                                            <div class="attempt-summary">
+                                                <strong>Попытка №@savedAttempt.AttemptNumber</strong>
+                                                <span>@savedAttempt.SubmittedAt</span>
+                                                <span class="attempt-grade">
+                                                    @(savedAttempt.Grade.HasValue ? savedAttempt.Grade.Value + "/10" : "Без оценки")
+                                                </span>
+                                                @if (savedAttempt.IsSelected)
+                                                {
+                                                    <span class="status-tag green">Учитывается</span>
+                                                }
+                                            </div>
+                                            @if (!string.IsNullOrWhiteSpace(savedAttempt.Feedback))
+                                            {
+                                                <p class="attempt-feedback">@savedAttempt.Feedback</p>
+                                            }
+                                            <div class="attempt-actions">
+                                                <form method="post" asp-page-handler="UpdateGrade" asp-route-id="@journal.Id" class="attempt-grade-form">
+                                                    <input type="hidden" name="Grade.AttemptId" value="@savedAttempt.Id" />
+                                                    <label>Оценка</label>
+                                                    <input type="number" name="Grade.Value" min="0" max="10" step="1" value="@savedAttempt.Grade" required />
+                                                    <label>Комментарий</label>
+                                                    <input type="text" name="Grade.Feedback" value="@savedAttempt.Feedback" maxlength="1000" />
+                                                    <button class="btn btn-small btn-secondary" type="submit">Сохранить</button>
+                                                </form>
+                                                @if (savedAttempt.Grade.HasValue && !savedAttempt.IsSelected)
+                                                {
+                                                    <form method="post" asp-page-handler="SelectAttempt" asp-route-id="@journal.Id">
+                                                        <input type="hidden" name="Selection.AssignedTaskId" value="@assignment.Id" />
+                                                        <input type="hidden" name="Selection.AttemptId" value="@savedAttempt.Id" />
+                                                        <button class="btn btn-small btn-primary" type="submit">Учитывать эту попытку</button>
+                                                    </form>
+                                                }
+                                                else if (!savedAttempt.Grade.HasValue)
+                                                {
+                                                    <span class="muted-text">Сначала выставьте оценку, чтобы учитывать попытку.</span>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                    </div>
+                                }
+                            </details>
+
+                            <details class="attempt-add">
+                                <summary>＋ Добавить попытку</summary>
+                                <form method="post" asp-page-handler="AddAttempt" asp-route-id="@journal.Id" class="attempt-new-form">
+                                    <input type="hidden" name="Attempt.AssignedTaskId" value="@assignment.Id" />
+                                    <div class="form-field">
+                                        <label>Дата сдачи</label>
+                                        <input type="date" name="Attempt.SubmittedAt" value="@DateTime.Today.ToString("yyyy-MM-dd")" required />
+                                    </div>
+                                    <div class="form-field">
+                                        <label>Оценка (необязательно)</label>
+                                        <input type="number" name="Attempt.Grade" min="0" max="10" step="1" placeholder="Пока без оценки" />
+                                    </div>
+                                    <div class="form-field form-field-wide">
+                                        <label>Комментарий преподавателя</label>
+                                        <input type="text" name="Attempt.Feedback" maxlength="1000" placeholder="Необязательно" />
+                                    </div>
+                                    <button class="btn btn-primary" type="submit">Сохранить попытку</button>
+                                </form>
+                            </details>
+                        </article>
+                    }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <aside class="journal-side-column">
+            <section class="panel">
+                <div class="panel-heading">
+                    <div><h2>Веса категорий</h2><p>Сумма должна составлять ровно 100%.</p></div>
+                </div>
+                @if (Model.CategoryWeightsForView.Count == 0)
+                {
+                    <div class="empty-state">Сначала добавьте категории в библиотеке дисциплины.</div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="SaveWeights" asp-route-id="@journal.Id" class="form-stack journal-weights-form">
+                        <p class="form-hint">
+                            @(journal.IsIndependentSettings
+                                ? "Веса действуют только для этого журнала."
+                                : "Общие веса для журналов этой дисциплины и учебного периода.")
+                        </p>
+                        @{
+                            var currentSum = Model.CategoryWeightsForView.Sum(x => x.WeightPercent);
+                        }
+                        <div class="weight-total @(currentSum == 100 ? "weight-valid" : "weight-invalid")">
+                            Текущая сумма: <strong>@currentSum%</strong>
+                        </div>
+                        @for (int i = 0; i < Model.CategoryWeightsForView.Count; i++)
+                        {
+                            var category = Model.CategoryWeightsForView[i];
+                            <div class="weight-editor-row">
+                                <label for="weight-@category.CategoryId">@category.CategoryName</label>
+                                <input id="weight-@category.CategoryId" type="number" name="CategoryWeights[@i].WeightPercent" min="0" max="100" step="1" value="@category.WeightPercent" required />
+                                <input type="hidden" name="CategoryWeights[@i].CategoryId" value="@category.CategoryId" />
+                                <span>%</span>
+                            </div>
+                        }
+                        <button class="btn btn-primary" type="submit">Сохранить веса</button>
+                    </form>
+                }
+            </section>
+
+            <section class="panel journal-create-panel">
+                <div class="panel-heading">
+                    <div><h2>Назначить задание</h2><p>Можно использовать библиотечный шаблон или создать работу вручную.</p></div>
+                </div>
+                @if (Model.Students.Count == 0 || Model.Categories.Count == 0)
+                {
+                    <div class="inline-warning">Для назначения нужны студенты в выбранном периоде и хотя бы одна категория дисциплины.</div>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="AssignTask" asp-route-id="@journal.Id" class="form-stack">
+                        @if (Model.Templates.Count > 0)
+                        {
+                            <label for="template-picker">Шаблон из библиотеки (необязательно)</label>
+                            <select id="template-picker">
+                                <option value="">Создать вручную</option>
+                                @foreach (var template in Model.Templates)
+                                {
+                                    <option value="@template.Id"
+                                            data-title="@template.Title"
+                                            data-description="@template.Description"
+                                            data-category="@template.CategoryId"
+                                            data-importance="@template.Importance">
+                                        @template.CategoryName — @template.Title
+                                    </option>
+                                }
+                            </select>
+                            <input type="hidden" name="Assignment.TemplateId" id="template-id" />
+                        }
+                        else
+                        {
+                            <input type="hidden" name="Assignment.TemplateId" value="" />
+                        }
+
+                        <label for="assignment-title">Название задания</label>
+                        <input id="assignment-title" name="Assignment.Title" placeholder="Например, Практическая работа №1" maxlength="200" required />
+
+                        <label for="assignment-category">Категория</label>
+                        <select id="assignment-category" name="Assignment.CategoryId" required>
+                            <option value="">Выберите категорию</option>
+                            @foreach (var category in Model.Categories)
+                            {
+                                <option value="@category.Id">@category.Name</option>
+                            }
+                        </select>
+
+                        <label for="assignment-description">Описание</label>
+                        <textarea id="assignment-description" name="Assignment.Description" rows="3" placeholder="Условия или краткое описание"></textarea>
+
+                        <label for="assignment-importance">Относительная важность (1–100)</label>
+                        <input id="assignment-importance" name="Assignment.Importance" type="number" min="1" max="100" step="1" value="50" required />
+                        <p class="form-hint">Важность влияет на вес задания внутри категории и не является процентом.</p>
+
+                        <label for="assignment-due">Срок сдачи (необязательно)</label>
+                        <input id="assignment-due" name="Assignment.DueDate" type="date" />
+
+                        <div class="student-checklist-heading">
+                            <strong>Кому назначить?</strong>
+                            <button type="button" class="text-button" id="select-all-students">Выбрать всех</button>
+                        </div>
+                        <div class="student-checklist">
+                            @foreach (var student in Model.Students)
+                            {
+                                <label class="checkbox-row">
+                                    <input type="checkbox" name="Assignment.StudentIds" value="@student.StudentId" />
+                                    <span>@student.FullName</span>
+                                </label>
+                            }
+                        </div>
+                        <label class="checkbox-row save-template-row">
+                            <input type="checkbox" name="Assignment.SaveToLibrary" value="true" />
+                            <span>Сохранить новое задание в библиотеку дисциплины</span>
+                        </label>
+                        <button class="btn btn-primary" type="submit">Назначить выбранным студентам</button>
+                    </form>
+                }
+            </section>
+        </aside>
+    </div>
+}
+
+@section Scripts {
+<script>
+(() => {
+    const picker = document.getElementById('template-picker');
+    if (picker) {
+        picker.addEventListener('change', () => {
+            const option = picker.selectedOptions[0];
+            const selectedId = option.value;
+            document.getElementById('template-id').value = selectedId;
+            if (!selectedId) return;
+
+            document.getElementById('assignment-title').value = option.dataset.title || '';
+            document.getElementById('assignment-description').value = option.dataset.description || '';
+            document.getElementById('assignment-importance').value = option.dataset.importance || '50';
+            document.getElementById('assignment-category').value = option.dataset.category || '';
+        });
+    }
+
+    const selectAll = document.getElementById('select-all-students');
+    if (selectAll) {
+        selectAll.addEventListener('click', () => {
+            document.querySelectorAll('.student-checklist input[type="checkbox"]').forEach(item => item.checked = true);
+        });
+    }
+})();
+</script>
+}
