@@ -6,7 +6,7 @@
 
 - .NET 10 SDK.
 - Windows для работы с текущей пользовательской базой `%APPDATA%\StudentPerformancePredictor\students.db`.
-- .NET 10 SDK. Запуск через `dotnet` CLI не требует Visual Studio.
+- Запуск через `dotnet` CLI не требует Visual Studio.
 - Для полноценной поддержки проекта в IDE нужна Visual Studio 2026 18.0 или новее. Visual Studio 2022 не поддерживает `net10.0` как целевой фреймворк в IDE.
 
 ## Запуск
