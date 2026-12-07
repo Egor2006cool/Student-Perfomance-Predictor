@@ -218,13 +218,16 @@ namespace StudentPerformancePredictor
 
             var split = new SplitContainer
             {
-                Dock = DockStyle.Fill,
+                // Задаём достаточный начальный размер до SplitterDistance и MinSize:
+                // при создании у SplitContainer по умолчанию очень маленькая ширина.
+                Size = new Size(1200, 700),
                 Orientation = Orientation.Vertical,
+                Panel1MinSize = 260,
+                Panel2MinSize = 420,
                 SplitterDistance = 390,
                 BackColor = _background,
                 BorderStyle = BorderStyle.None,
-                Panel1MinSize = 260,
-                Panel2MinSize = 420
+                Dock = DockStyle.Fill
             };
             var left = CreateCard(new Point(0, 0), new Size(360, 500));
             left.Dock = DockStyle.Fill;
@@ -256,13 +259,15 @@ namespace StudentPerformancePredictor
 
             var split = new SplitContainer
             {
-                Dock = DockStyle.Fill,
+                // Сначала задаём рабочую высоту, затем минимумы и положение разделителя.
+                Size = new Size(1200, 700),
                 Orientation = Orientation.Horizontal,
+                Panel1MinSize = 150,
+                Panel2MinSize = 180,
                 SplitterDistance = 250,
                 BackColor = _background,
                 BorderStyle = BorderStyle.None,
-                Panel1MinSize = 150,
-                Panel2MinSize = 180
+                Dock = DockStyle.Fill
             };
             var yearsCard = CreateCard(new Point(0, 0), new Size(900, 230));
             yearsCard.Dock = DockStyle.Fill;
@@ -303,13 +308,16 @@ namespace StudentPerformancePredictor
 
             var split = new SplitContainer
             {
-                Dock = DockStyle.Fill,
+                // Начальный размер необходим, чтобы SplitterDistance не проверялся
+                // относительно стандартной ширины 150 px при создании контрола.
+                Size = new Size(1200, 700),
                 Orientation = Orientation.Vertical,
+                Panel1MinSize = 290,
+                Panel2MinSize = 420,
                 SplitterDistance = 430,
                 BackColor = _background,
                 BorderStyle = BorderStyle.None,
-                Panel1MinSize = 290,
-                Panel2MinSize = 420
+                Dock = DockStyle.Fill
             };
 
             var categoriesCard = CreateCard(new Point(0, 0), new Size(400, 500));
