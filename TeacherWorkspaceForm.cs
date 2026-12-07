@@ -288,6 +288,7 @@ namespace StudentPerformancePredictor
 
         private void BuildPeriodsTab()
         {
+            ConfigurePeriodGridColumns();
             var page = NewTab("Учебные периоды");
             var toolbar = CreateToolbar(page);
             AddToolbarButton(toolbar, "Создать учебный год", () => AddAcademicYear());
@@ -301,7 +302,7 @@ namespace StudentPerformancePredictor
                 Orientation = Orientation.Horizontal,
                 Panel1MinSize = 150,
                 Panel2MinSize = 180,
-                SplitterDistance = 205,
+                SplitterDistance = 170,
                 BackColor = _background,
                 BorderStyle = BorderStyle.None,
                 Dock = DockStyle.Fill
@@ -745,9 +746,47 @@ namespace StudentPerformancePredictor
                 : "В выбранной группе пока нет студентов. Нажмите «Добавить студента».");
         }
 
+        private void ConfigurePeriodGridColumns()
+        {
+            // Для этих двух таблиц используем явные колонки: так заголовки не зависят
+            // от времени генерации колонок после назначения DataSource в WinForms.
+            _yearsGrid.AutoGenerateColumns = false;
+            _yearsGrid.Columns.Clear();
+            _yearsGrid.Columns.Add(CreateTextColumn("Name", "Учебный год", 42f));
+            _yearsGrid.Columns.Add(CreateTextColumn("StartDate", "Начало", 29f));
+            _yearsGrid.Columns.Add(CreateTextColumn("EndDate", "Окончание", 29f));
+
+            _periodsGrid.AutoGenerateColumns = false;
+            _periodsGrid.Columns.Clear();
+            _periodsGrid.Columns.Add(CreateTextColumn("YearName", "Учебный год", 25f));
+            _periodsGrid.Columns.Add(CreateTextColumn("Name", "Период", 25f));
+            _periodsGrid.Columns.Add(CreateTextColumn("StartDate", "Начало", 17f));
+            _periodsGrid.Columns.Add(CreateTextColumn("EndDate", "Окончание", 17f));
+            _periodsGrid.Columns.Add(CreateTextColumn("IsClosedText", "Состояние", 16f));
+        }
+
+        private DataGridViewTextBoxColumn CreateTextColumn(string propertyName, string headerText, float fillWeight)
+        {
+            var column = new DataGridViewTextBoxColumn
+            {
+                Name = propertyName,
+                DataPropertyName = propertyName,
+                HeaderText = headerText,
+                ReadOnly = true,
+                SortMode = DataGridViewColumnSortMode.NotSortable,
+                AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+                FillWeight = fillWeight,
+                MinimumWidth = 90
+            };
+            column.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
+            column.HeaderCell.Style.Padding = new Padding(10, 4, 8, 4);
+            return column;
+        }
+
         private void RefreshPeriods()
         {
             _yearsGrid.DataSource = _data.GetAcademicYears();
+            _yearsGrid.ClearSelection();
             SetHeaders(_yearsGrid, new Dictionary<string, string>
             {
                 { "Name", "Учебный год" }, { "StartDate", "Начало" }, { "EndDate", "Окончание" }
@@ -757,6 +796,7 @@ namespace StudentPerformancePredictor
 
             int yearId = SelectedGridId(_yearsGrid);
             _periodsGrid.DataSource = _data.GetStudyPeriods(yearId);
+            _periodsGrid.ClearSelection();
             SetHeaders(_periodsGrid, new Dictionary<string, string>
             {
                 { "YearName", "Учебный год" }, { "Name", "Период" }, { "StartDate", "Начало" }, { "EndDate", "Окончание" }, { "IsClosedText", "Состояние" }
