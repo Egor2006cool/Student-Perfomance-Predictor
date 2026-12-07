@@ -484,6 +484,39 @@ WHERE EXISTS (SELECT 1 FROM WorkspaceCategories WHERE Id = @category AND Discipl
             throw new InvalidOperationException("Выбранная категория не относится к этой дисциплине или уже архивирована.");
     }
 
+    public void UpdateTaskTemplate(int disciplineId, int templateId, int categoryId, string title, string description, int importance)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new InvalidOperationException("Укажите название шаблона.");
+        if (importance is < 1 or > 100)
+            throw new InvalidOperationException("Важность должна быть от 1 до 100.");
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+UPDATE WorkspaceTaskTemplates
+SET CategoryId = @category,
+    Title = @title,
+    Description = @description,
+    DefaultImportance = @importance
+WHERE Id = @template
+  AND DisciplineId = @discipline
+  AND IsArchived = 0
+  AND EXISTS (
+      SELECT 1 FROM WorkspaceCategories
+      WHERE Id = @category AND DisciplineId = @discipline AND IsArchived = 0
+  );";
+        command.Parameters.AddWithValue("@category", categoryId);
+        command.Parameters.AddWithValue("@title", title.Trim());
+        command.Parameters.AddWithValue("@description", description ?? string.Empty);
+        command.Parameters.AddWithValue("@importance", importance);
+        command.Parameters.AddWithValue("@template", templateId);
+        command.Parameters.AddWithValue("@discipline", disciplineId);
+
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidOperationException("Шаблон не найден, архивирован или выбранная категория не относится к этой дисциплине.");
+    }
+
 
     // Journal workspace methods. These operate only on tables created by the legacy
     // TeacherWorkspaceDataService; this web project never creates or migrates schema.
