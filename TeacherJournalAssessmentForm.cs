@@ -840,7 +840,7 @@ namespace StudentPerformancePredictor
         {
             var combo = sender as ComboBox;
             if (combo == null || e.Index < 0) return;
-            bool selected = (e.State & DrawItemState.Selected) != 0;
+            bool selected = (e.State & DrawItemState.Selected) != DrawItemState.None;
             Color back = selected ? Color.FromArgb(39, 68, 112) : _surfaceAlt;
             using (var brush = new SolidBrush(back)) e.Graphics.FillRectangle(brush, e.Bounds);
             TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), combo.Font,
