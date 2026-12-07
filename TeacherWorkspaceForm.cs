@@ -2296,12 +2296,13 @@ ORDER BY c.Name, t.Title;";
             return result;
         }
 
-        private void InsertWeight(SqliteConnection connection, string tableName, string keyColumns, string keyValues, int categoryId, int weight, Action<SqliteCommand> addKeyParameters)
+        private void InsertWeight(SqliteConnection connection, string tableName, string keyColumns, string keyValues, int categoryId, int weight, Action<SqliteCommand> addKeyParameters, SqliteTransaction transaction = null)
         {
             using (var command = connection.CreateCommand())
             {
                 command.CommandText = "INSERT OR REPLACE INTO " + tableName +
                     "(" + keyColumns + ", CategoryId, WeightPercent, UpdatedAt) VALUES(" + keyValues + ", @category, @weight, @updated);";
+                command.Transaction = transaction;
                 addKeyParameters(command);
                 command.Parameters.AddWithValue("@category", categoryId);
                 command.Parameters.AddWithValue("@weight", weight);
@@ -2517,7 +2518,8 @@ ORDER BY c.Name, t.Title;";
                                 command.Parameters.AddWithValue("@discipline", disciplineId);
                                 command.Parameters.AddWithValue("@period", periodId);
                             }
-                        });
+                        },
+                        transaction);
                 }
                 transaction.Commit();
             }
