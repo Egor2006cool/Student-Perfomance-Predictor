@@ -17,12 +17,12 @@ public sealed class LibraryModel : PageModel
     public int SelectedDisciplineId { get; private set; }
 
     [BindProperty] public int DisciplineId { get; set; }
-    [BindProperty] public string DisciplineName { get; set; } = "";
-    [BindProperty] public string DisciplineDescription { get; set; } = "";
-    [BindProperty] public string CategoryName { get; set; } = "";
+    [BindProperty] public string? DisciplineName { get; set; }
+    [BindProperty] public string? DisciplineDescription { get; set; }
+    [BindProperty] public string? CategoryName { get; set; }
     [BindProperty] public int CategoryId { get; set; }
-    [BindProperty] public string TaskTitle { get; set; } = "";
-    [BindProperty] public string TaskDescription { get; set; } = "";
+    [BindProperty] public string? TaskTitle { get; set; }
+    [BindProperty] public string? TaskDescription { get; set; }
     [BindProperty] public int Importance { get; set; } = 50;
 
     public void OnGet(int? disciplineId)
@@ -38,7 +38,7 @@ public sealed class LibraryModel : PageModel
 
         try
         {
-            _db.CreateDiscipline(DisciplineName, DisciplineDescription);
+            _db.CreateDiscipline(DisciplineName, DisciplineDescription ?? string.Empty);
             var created = _db.GetDisciplines().FirstOrDefault(d => string.Equals(d.Name, DisciplineName.Trim(), StringComparison.OrdinalIgnoreCase));
             TempData["Success"] = "Дисциплина создана.";
             return RedirectToPage(new { disciplineId = created?.Id });
@@ -59,7 +59,7 @@ public sealed class LibraryModel : PageModel
 
         try
         {
-            _db.CreateCategory(DisciplineId, CategoryName);
+            _db.CreateCategory(DisciplineId, CategoryName ?? string.Empty);
             TempData["Success"] = "Категория добавлена.";
             return RedirectToPage(new { disciplineId = DisciplineId });
         }
@@ -81,7 +81,7 @@ public sealed class LibraryModel : PageModel
 
         try
         {
-            _db.CreateTaskTemplate(DisciplineId, CategoryId, TaskTitle, TaskDescription, Importance);
+            _db.CreateTaskTemplate(DisciplineId, CategoryId, TaskTitle ?? string.Empty, TaskDescription ?? string.Empty, Importance);
             TempData["Success"] = "Шаблон задания создан.";
             return RedirectToPage(new { disciplineId = DisciplineId });
         }
