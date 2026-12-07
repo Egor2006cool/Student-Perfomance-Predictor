@@ -1495,12 +1495,28 @@ namespace StudentPerformancePredictor
                 BackColor = _surfaceAlt,
                 ForeColor = _text,
                 ItemHeight = 26,
-                DataSource = items,
                 DisplayMember = "Name",
                 Font = new Font("Segoe UI", 9.5f)
             };
+
             combo.DrawItem += DrawLookupComboItem;
-            if (items.Count > 0) combo.SelectedIndex = 0;
+
+            // Заполняем Items напрямую, без DataSource: так SelectedIndex
+            // всегда проверяется по фактическому содержимому ComboBox.
+            if (items != null)
+            {
+                foreach (WorkspaceLookup item in items)
+                {
+                    if (item != null)
+                        combo.Items.Add(item);
+                }
+            }
+
+            // Устанавливаем первый элемент только после заполнения списка.
+            // При пустом списке оставляем SelectedIndex = -1.
+            if (combo.Items.Count > 0)
+                combo.SelectedIndex = 0;
+
             return combo;
         }
 
