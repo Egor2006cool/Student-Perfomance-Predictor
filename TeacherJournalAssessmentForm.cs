@@ -105,6 +105,9 @@ namespace StudentPerformancePredictor
 
             var split = new SplitContainer
             {
+                // Initial dimensions are required before SplitterDistance and PanelMinSize
+                // are applied. Docking will resize it when the root layout is arranged.
+                Size = new Size(1260, 700),
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
                 SplitterDistance = 270,
