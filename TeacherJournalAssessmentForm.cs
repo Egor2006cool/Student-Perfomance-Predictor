@@ -269,6 +269,7 @@ namespace StudentPerformancePredictor
 
         private void RefreshAll()
         {
+            string previousStudentId = SelectedStudentId();
             try
             {
                 _refreshing = true;
@@ -282,10 +283,32 @@ namespace StudentPerformancePredictor
                     { "CoverageText", "Покрытие весов" }
                 }, new[] { "StudentId" });
 
-                if (_studentsGrid.Rows.Count > 0)
-                    _studentsGrid.CurrentCell = _studentsGrid.Rows[0].Cells.Cast<DataGridViewCell>().FirstOrDefault(cell => cell.Visible);
+                DataGridViewRow rowToSelect = null;
+                if (!String.IsNullOrEmpty(previousStudentId))
+                {
+                    foreach (DataGridViewRow row in _studentsGrid.Rows)
+                    {
+                        var student = row.DataBoundItem as WorkspaceStudentAssessmentSummary;
+                        if (student != null && student.StudentId == previousStudentId)
+                        {
+                            rowToSelect = row;
+                            break;
+                        }
+                    }
+                }
+                if (rowToSelect == null && _studentsGrid.Rows.Count > 0)
+                    rowToSelect = _studentsGrid.Rows[0];
+
+                if (rowToSelect != null)
+                {
+                    DataGridViewCell firstVisibleCell = rowToSelect.Cells.Cast<DataGridViewCell>().FirstOrDefault(cell => cell.Visible);
+                    if (firstVisibleCell != null) _studentsGrid.CurrentCell = firstVisibleCell;
+                }
                 else
+                {
                     _studentsGrid.ClearSelection();
+                    _studentsGrid.CurrentCell = null;
+                }
             }
             catch (Exception ex)
             {
