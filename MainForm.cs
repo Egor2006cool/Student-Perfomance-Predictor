@@ -325,10 +325,11 @@ namespace StudentPerformancePredictor
                 "Эксперименты",
                 "Проверки и мониторинг",
                 "Фактическая оценка",
-                "Веб-интерфейс"
+                "Веб-интерфейс",
+                "Кабинет преподавателя"
             };
-            string[] icons = { "🏠", "📋", "📊", "📈", "🗄️", "🧪", "🧭", "🎯", "🌐" };
-            int[] navY = { 120, 166, 212, 258, 304, 382, 428, 474, 520 };
+            string[] icons = { "🏠", "📋", "📊", "📈", "🗄️", "🧪", "🧭", "🎯", "🌐", "👨‍🏫" };
+            int[] navY = { 120, 166, 212, 258, 304, 382, 420, 458, 496, 558 };
 
             pnlSidebar.Controls.Add(new Label
             {
@@ -349,6 +350,16 @@ namespace StudentPerformancePredictor
                 BackColor = Color.Transparent
             });
 
+            pnlSidebar.Controls.Add(new Label
+            {
+                Text = "КАБИНЕТ ПРЕПОДАВАТЕЛЯ",
+                Location = new Point(18, 538),
+                Size = new Size(190, 16),
+                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(110, 130, 165),
+                BackColor = Color.Transparent
+            });
+
             navButtons = new Button[pages.Length];
             for (int i = 0; i < pages.Length; i++)
             {
@@ -357,7 +368,7 @@ namespace StudentPerformancePredictor
                 {
                     Text = icons[i] + "  " + pages[i],
                     Location = new Point(0, navY[i]),
-                    Size = new Size(220, 42),
+                    Size = new Size(220, 36),
                     FlatStyle = FlatStyle.Flat,
                     Font = new Font("Segoe UI", 9.5f),
                     ForeColor = Color.FromArgb(153, 169, 194),
@@ -378,7 +389,16 @@ namespace StudentPerformancePredictor
                             args.Graphics.FillRectangle(marker, 0, 7, 3, btn.Height - 14);
                     }
                 };
-                btn.Click += (s, e) => NavigateTo(idx);
+                btn.Click += (s, e) =>
+                {
+                    if (idx == 9)
+                    {
+                        using (var workspace = new TeacherWorkspaceForm())
+                            workspace.ShowDialog(this);
+                        return;
+                    }
+                    NavigateTo(idx);
+                };
                 navButtons[i] = btn;
                 pnlSidebar.Controls.Add(btn);
             }
@@ -386,8 +406,8 @@ namespace StudentPerformancePredictor
             btnTheme = new Button
             {
                 Text = "☀️  Светлая тема",
-                Location = new Point(0, ClientSize.Height - 110),
-                Size = new Size(220, 45),
+                Location = new Point(0, ClientSize.Height - 80),
+                Size = new Size(220, 38),
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 9.5f),
                 ForeColor = Color.FromArgb(153, 169, 194),
@@ -406,8 +426,8 @@ namespace StudentPerformancePredictor
             lblStatus = new Label
             {
                 Text = "Инициализация...",
-                Location = new Point(10, ClientSize.Height - 55),
-                Size = new Size(200, 40),
+                Location = new Point(10, ClientSize.Height - 38),
+                Size = new Size(200, 32),
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = TextSecond,
                 TextAlign = ContentAlignment.MiddleLeft,
