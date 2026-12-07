@@ -2484,9 +2484,16 @@ ORDER BY c.Name, t.Title;";
                         while (reader.Read()) categories.Add(reader.GetInt32(0));
                 }
 
+                var suppliedCategoryIds = new HashSet<int>();
                 foreach (var value in values)
+                {
                     if (!categories.Contains(value.CategoryId))
                         throw new InvalidOperationException("Одна из категорий больше не относится к этой дисциплине.");
+                    if (!suppliedCategoryIds.Add(value.CategoryId))
+                        throw new InvalidOperationException("Одна и та же категория указана несколько раз.");
+                }
+                if (suppliedCategoryIds.Count != categories.Count)
+                    throw new InvalidOperationException("Нужно указать вес для каждой активной категории дисциплины.");
 
                 string table = independent ? "WorkspaceJournalCategoryWeights" : "WorkspaceSharedCategoryWeights";
                 using (var delete = connection.CreateCommand())
