@@ -38,10 +38,12 @@ public sealed class LibraryModel : PageModel
             ModelState.AddModelError(nameof(DisciplineName), "Укажите название дисциплины.");
         if (!ModelState.IsValid) { LoadData(); return Page(); }
 
+        var disciplineName = DisciplineName ?? string.Empty;
+
         try
         {
-            _db.CreateDiscipline(DisciplineName, DisciplineDescription ?? string.Empty);
-            var created = _db.GetDisciplines().FirstOrDefault(d => string.Equals(d.Name, DisciplineName.Trim(), StringComparison.OrdinalIgnoreCase));
+            _db.CreateDiscipline(disciplineName, DisciplineDescription ?? string.Empty);
+            var created = _db.GetDisciplines().FirstOrDefault(d => string.Equals(d.Name, disciplineName.Trim(), StringComparison.OrdinalIgnoreCase));
             TempData["Success"] = "Дисциплина создана.";
             return RedirectToPage(new { disciplineId = created?.Id });
         }
