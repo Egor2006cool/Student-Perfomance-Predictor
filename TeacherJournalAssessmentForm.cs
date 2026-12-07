@@ -106,6 +106,7 @@ namespace StudentPerformancePredictor
 
             var split = new SplitContainer
             {
+                Size = new Size(1260, 700),
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
                 SplitterDistance = 270,
