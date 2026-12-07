@@ -372,6 +372,14 @@ namespace StudentPerformancePredictor
             addTemplateTop.Click += (s, e) => AddTaskTemplate();
             toolbar.Controls.Add(addTemplateTop);
 
+            var moveTemplateCategory = CreateButton("Изменить категорию", Color.FromArgb(37, 61, 105));
+            moveTemplateCategory.Size = new Size(154, 36);
+            moveTemplateCategory.Location = new Point(915, 8);
+            moveTemplateCategory.Click += (s, e) => MoveSelectedTemplateCategory();
+            toolbar.Controls.Add(moveTemplateCategory);
+
+            _categoriesGrid.SelectionChanged += (s, e) => RefreshLibraryTemplates();
+
             var split = new SplitContainer
             {
                 // Начальный размер необходим, чтобы SplitterDistance не проверялся
@@ -1060,8 +1068,14 @@ namespace StudentPerformancePredictor
             HideColumn(_categoriesGrid, "DisciplineId");
             SetGridEmptyText(_categoriesGrid, disciplineId <= 0
                 ? "Сначала создайте или выберите дисциплину."
-                : "Категорий пока нет. Нажмите «+ Категория», чтобы создать первую.");
+                : "Категорий пока нет. Нажмите «Добавить категорию», чтобы создать первую.");
 
+            RefreshLibraryTemplates();
+        }
+
+        private void RefreshLibraryTemplates()
+        {
+            int disciplineId = SelectedLookupId(_disciplineSelector);
             int categoryId = SelectedGridId(_categoriesGrid);
             _templatesGrid.DataSource = disciplineId > 0
                 ? (object)_data.GetTaskTemplates(disciplineId, categoryId)
@@ -1075,7 +1089,9 @@ namespace StudentPerformancePredictor
             HideColumn(_templatesGrid, "CategoryId");
             SetGridEmptyText(_templatesGrid, disciplineId <= 0
                 ? "Сначала выберите дисциплину."
-                : "Шаблонов заданий пока нет. Нажмите «+ Задание», чтобы добавить первое.");
+                : categoryId <= 0
+                    ? "Выберите категорию слева, чтобы увидеть её шаблоны."
+                    : "В этой категории пока нет шаблонов заданий. Нажмите «Новое задание».");
         }
 
         private void OpenSelectedJournal()
@@ -1332,29 +1348,203 @@ namespace StudentPerformancePredictor
             int disciplineId = SelectedLookupId(_disciplineSelector);
             if (disciplineId <= 0)
             {
-                MessageBox.Show(this, "Сначала создайте или выберите дисциплину.", "Новое задание", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Сначала создайте или выберите дисциплину.", "Новое задание",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            string[] values;
-            if (!PromptFields("Шаблон задания",
-                new[] { "Название задания", "Описание", "Относительная важность (1–100)" },
-                new[] { "", "", "50" }, out values)) return;
-
-            int importance;
-            if (String.IsNullOrWhiteSpace(values[0]) || !Int32.TryParse(values[2], out importance) || importance < 1 || importance > 100)
+            List<WorkspaceCategoryRow> categories = _data.GetCategories(disciplineId);
+            if (categories.Count == 0)
             {
-                MessageBox.Show(this, "Укажите название и важность от 1 до 100.", "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "Сначала создайте хотя бы одну категорию для этой дисциплины.",
+                    "Новое задание", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            int categoryId = SelectedGridId(_categoriesGrid);
-            try
+            using (var dialog = new Form())
             {
-                _data.CreateTaskTemplate(disciplineId, categoryId, values[0].Trim(), values[1].Trim(), importance);
-                RefreshLibraryTables();
+                dialog.Text = "Новый шаблон задания";
+                dialog.Size = new Size(640, 480);
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MaximizeBox = false;
+                dialog.MinimizeBox = false;
+                dialog.BackColor = _surface;
+                dialog.ForeColor = _text;
+
+                dialog.Controls.Add(DialogLabel("Название задания", 22, 18));
+                var titleBox = DialogTextBox(22, 42, 570);
+                dialog.Controls.Add(titleBox);
+
+                dialog.Controls.Add(DialogLabel("Категория", 22, 84));
+                var categoryItems = categories.ConvertAll(c => new WorkspaceLookup { Id = c.Id, Name = c.Name });
+                var categoryBox = DialogCombo(categoryItems, 22, 108, 570);
+                int currentCategoryId = SelectedGridId(_categoriesGrid);
+                for (int i = 0; i < categoryBox.Items.Count; i++)
+                {
+                    var item = categoryBox.Items[i] as WorkspaceLookup;
+                    if (item != null && item.Id == currentCategoryId)
+                    {
+                        categoryBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+                dialog.Controls.Add(categoryBox);
+
+                dialog.Controls.Add(DialogLabel("Описание (необязательно)", 22, 150));
+                var descriptionBox = new TextBox
+                {
+                    Location = new Point(22, 174),
+                    Size = new Size(570, 112),
+                    Multiline = true,
+                    ScrollBars = ScrollBars.Vertical,
+                    BackColor = _background,
+                    ForeColor = _text,
+                    BorderStyle = BorderStyle.FixedSingle,
+                    Font = new Font("Segoe UI", 9.5f)
+                };
+                dialog.Controls.Add(descriptionBox);
+
+                dialog.Controls.Add(DialogLabel("Относительная важность (1–100)", 22, 300));
+                var importance = new NumericUpDown
+                {
+                    Location = new Point(22, 326),
+                    Size = new Size(120, 32),
+                    Minimum = 1,
+                    Maximum = 100,
+                    Value = 50,
+                    BackColor = _background,
+                    ForeColor = _text
+                };
+                dialog.Controls.Add(importance);
+
+                var note = new Label
+                {
+                    Text = "Важность влияет на вес задания внутри выбранной категории и не является процентом.",
+                    Location = new Point(165, 328),
+                    Size = new Size(425, 30),
+                    ForeColor = _muted,
+                    Font = new Font("Segoe UI", 8.5f),
+                    TextAlign = ContentAlignment.MiddleLeft
+                };
+                dialog.Controls.Add(note);
+
+                var save = CreateButton("Сохранить шаблон", _accent);
+                save.Location = new Point(350, 390);
+                save.Size = new Size(145, 34);
+                var cancel = CreateButton("Отмена", Color.FromArgb(60, 75, 100));
+                cancel.Location = new Point(505, 390);
+                cancel.Size = new Size(87, 34);
+
+                save.Click += (s, e) =>
+                {
+                    if (String.IsNullOrWhiteSpace(titleBox.Text) || categoryBox.SelectedItem == null)
+                    {
+                        MessageBox.Show(dialog, "Укажите название задания и выберите категорию.",
+                            "Проверка данных", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+
+                    var category = (WorkspaceLookup)categoryBox.SelectedItem;
+                    try
+                    {
+                        _data.CreateTaskTemplate(disciplineId, category.Id, titleBox.Text.Trim(),
+                            descriptionBox.Text.Trim(), Decimal.ToInt32(importance.Value));
+                        dialog.DialogResult = DialogResult.OK;
+                        dialog.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(dialog, "Не удалось создать шаблон задания:\n" + ex.Message,
+                            "Библиотека", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                };
+                cancel.DialogResult = DialogResult.Cancel;
+                dialog.Controls.Add(save);
+                dialog.Controls.Add(cancel);
+                dialog.AcceptButton = save;
+                dialog.CancelButton = cancel;
+
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                    RefreshLibraryTables();
             }
-            catch (Exception ex) { ShowError("Не удалось создать шаблон задания", ex); }
+        }
+
+        private void MoveSelectedTemplateCategory()
+        {
+            var template = _templatesGrid.CurrentRow == null
+                ? null
+                : _templatesGrid.CurrentRow.DataBoundItem as WorkspaceTaskTemplateRow;
+            if (template == null)
+            {
+                MessageBox.Show(this, "Сначала выберите шаблон задания в таблице справа.",
+                    "Изменить категорию", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            List<WorkspaceCategoryRow> categories = _data.GetCategories(template.DisciplineId);
+            if (categories.Count == 0)
+            {
+                MessageBox.Show(this, "Для этой дисциплины пока нет категорий.",
+                    "Изменить категорию", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var items = categories.ConvertAll(c => new WorkspaceLookup { Id = c.Id, Name = c.Name });
+            using (var dialog = new Form())
+            {
+                dialog.Text = "Изменить категорию шаблона";
+                dialog.Size = new Size(500, 190);
+                dialog.StartPosition = FormStartPosition.CenterParent;
+                dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dialog.MaximizeBox = false;
+                dialog.MinimizeBox = false;
+                dialog.BackColor = _surface;
+                dialog.ForeColor = _text;
+
+                dialog.Controls.Add(DialogLabel("Новая категория для «" + template.Title + "»", 22, 18));
+                var categoryBox = DialogCombo(items, 22, 48, 440);
+                for (int i = 0; i < categoryBox.Items.Count; i++)
+                {
+                    var item = categoryBox.Items[i] as WorkspaceLookup;
+                    if (item != null && item.Id == template.CategoryId)
+                    {
+                        categoryBox.SelectedIndex = i;
+                        break;
+                    }
+                }
+                dialog.Controls.Add(categoryBox);
+
+                var save = CreateButton("Сохранить", _accent);
+                save.Location = new Point(270, 105);
+                save.Size = new Size(90, 34);
+                var cancel = CreateButton("Отмена", Color.FromArgb(60, 75, 100));
+                cancel.Location = new Point(370, 105);
+                cancel.Size = new Size(92, 34);
+                save.Click += (s, e) =>
+                {
+                    if (categoryBox.SelectedItem == null) return;
+                    try
+                    {
+                        _data.UpdateTaskTemplateCategory(template.Id, ((WorkspaceLookup)categoryBox.SelectedItem).Id);
+                        dialog.DialogResult = DialogResult.OK;
+                        dialog.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show(dialog, "Не удалось изменить категорию:\n" + ex.Message,
+                            "Библиотека", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                };
+                cancel.DialogResult = DialogResult.Cancel;
+                dialog.Controls.Add(save);
+                dialog.Controls.Add(cancel);
+                dialog.AcceptButton = save;
+                dialog.CancelButton = cancel;
+
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                    RefreshLibraryTables();
+            }
         }
 
         private void AddJournal()
@@ -2234,6 +2424,23 @@ VALUES(@discipline, @category, @title, @description, @importance, @created);";
                 command.Parameters.AddWithValue("@importance", importance);
                 command.Parameters.AddWithValue("@created", Now());
                 command.ExecuteNonQuery();
+            }
+        }
+
+        public void UpdateTaskTemplateCategory(int templateId, int categoryId)
+        {
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+UPDATE WorkspaceTaskTemplates
+SET CategoryId = @category
+WHERE Id = @template
+  AND DisciplineId = (SELECT DisciplineId FROM WorkspaceCategories WHERE Id = @category AND IsArchived = 0);";
+                command.Parameters.AddWithValue("@category", categoryId);
+                command.Parameters.AddWithValue("@template", templateId);
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidOperationException("Шаблон или выбранная категория не найдены либо относятся к разным дисциплинам.");
             }
         }
 
