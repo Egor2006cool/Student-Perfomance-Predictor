@@ -63,22 +63,41 @@ else
             else
             {
                 <div class="table-wrap">
-                    <table><thead><tr><th>Задание</th><th>Категория</th><th>Важность</th></tr></thead><tbody>
-                    @if (Model.Templates.Count == 0) { <tr><td colspan="3" class="empty-cell">Шаблонов пока нет. Создайте первый ниже.</td></tr> }
-                    @foreach (var item in Model.Templates) { <tr><td><strong>@item.Title</strong><small class="table-description">@item.Description</small></td><td>@item.CategoryName</td><td><span class="importance">@item.Importance / 100</span></td></tr> }
+                    <table><thead><tr><th>Задание</th><th>Категория</th><th>Важность</th><th>Действия</th></tr></thead><tbody>
+                    @if (Model.Templates.Count == 0) { <tr><td colspan="4" class="empty-cell">Шаблонов пока нет. Создайте первый ниже.</td></tr> }
+                    @foreach (var item in Model.Templates) { <tr><td><strong>@item.Title</strong><small class="table-description">@item.Description</small></td><td>@item.CategoryName</td><td><span class="importance">@item.Importance / 100</span></td><td><a class="table-action" asp-page="/Library" asp-route-disciplineId="@Model.SelectedDisciplineId" asp-route-editTemplateId="@item.Id">Редактировать</a></td></tr> }
                     </tbody></table>
                 </div>
-                <form method="post" asp-page-handler="CreateTemplate" class="form-stack form-divider">
-                    <input type="hidden" asp-for="DisciplineId" />
-                    <h3>Новый шаблон задания</h3>
-                    <label asp-for="TaskTitle">Название</label><input asp-for="TaskTitle" placeholder="Практическая работа №1" required />
-                    <label asp-for="CategoryId">Категория</label>
-                    <select asp-for="CategoryId"><option value="">Выберите категорию</option>@foreach (var item in Model.Categories) { <option value="@item.Id">@item.Name</option> }</select>
-                    <label asp-for="TaskDescription">Описание</label><textarea asp-for="TaskDescription" rows="3" placeholder="Условия или краткое описание"></textarea>
-                    <label asp-for="Importance">Относительная важность (1–100)</label><input asp-for="Importance" type="number" min="1" max="100" />
-                    <p class="form-hint">Важность используется для взвешивания заданий внутри категории и не является процентом.</p>
-                    <button class="btn btn-primary" type="submit" disabled="@(Model.Categories.Count == 0)">Сохранить шаблон</button>
-                </form>
+                @if (Model.EditingTemplate is not null)
+                {
+                    <form method="post" asp-page-handler="UpdateTemplate" class="form-stack form-divider">
+                        <input type="hidden" asp-for="DisciplineId" />
+                        <input type="hidden" asp-for="TemplateId" />
+                        <h3>Редактирование шаблона</h3>
+                        <label asp-for="TaskTitle">Название</label><input asp-for="TaskTitle" placeholder="Название задания" required />
+                        <label asp-for="CategoryId">Категория</label>
+                        <select asp-for="CategoryId"><option value="">Выберите категорию</option>@foreach (var item in Model.Categories) { <option value="@item.Id">@item.Name</option> }</select>
+                        <label asp-for="TaskDescription">Описание</label><textarea asp-for="TaskDescription" rows="3" placeholder="Условия или краткое описание"></textarea>
+                        <label asp-for="Importance">Относительная важность (1–100)</label><input asp-for="Importance" type="number" min="1" max="100" />
+                        <p class="form-hint">Изменения применятся к шаблону. Уже назначенные задания сохранят прежние условия.</p>
+                        <button class="btn btn-primary" type="submit">Сохранить изменения</button>
+                        <a class="btn btn-secondary" asp-page="/Library" asp-route-disciplineId="@Model.SelectedDisciplineId">Отмена</a>
+                    </form>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="CreateTemplate" class="form-stack form-divider">
+                        <input type="hidden" asp-for="DisciplineId" />
+                        <h3>Новый шаблон задания</h3>
+                        <label asp-for="TaskTitle">Название</label><input asp-for="TaskTitle" placeholder="Практическая работа №1" required />
+                        <label asp-for="CategoryId">Категория</label>
+                        <select asp-for="CategoryId"><option value="">Выберите категорию</option>@foreach (var item in Model.Categories) { <option value="@item.Id">@item.Name</option> }</select>
+                        <label asp-for="TaskDescription">Описание</label><textarea asp-for="TaskDescription" rows="3" placeholder="Условия или краткое описание"></textarea>
+                        <label asp-for="Importance">Относительная важность (1–100)</label><input asp-for="Importance" type="number" min="1" max="100" />
+                        <p class="form-hint">Важность используется для взвешивания заданий внутри категории и не является процентом.</p>
+                        <button class="btn btn-primary" type="submit" disabled="@(Model.Categories.Count == 0)">Сохранить шаблон</button>
+                    </form>
+                }
             }
         </section>
     </div>
