@@ -1096,6 +1096,7 @@ namespace StudentPerformancePredictor
             HideColumn(_journalsGrid, "DisciplineId");
             HideColumn(_journalsGrid, "GroupId");
             HideColumn(_journalsGrid, "StudyPeriodId");
+            HideColumn(_journalsGrid, "IsIndependentSettings");
             SetGridEmptyText(_journalsGrid, "Учебных журналов пока нет. Нажмите «Создать учебный журнал», чтобы начать.");
         }
 
