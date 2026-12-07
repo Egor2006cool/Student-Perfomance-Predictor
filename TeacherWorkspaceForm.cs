@@ -652,7 +652,7 @@ namespace StudentPerformancePredictor
                 CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
                 ColumnHeadersHeight = 40,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
-                ScrollBars = DataGridViewScrollBars.Vertical,
+                ScrollBars = ScrollBars.Vertical,
                 ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
                 {
                     BackColor = Color.FromArgb(27, 45, 76),
