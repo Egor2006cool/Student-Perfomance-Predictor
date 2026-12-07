@@ -17,7 +17,13 @@ namespace StudentPerformancePredictor
     public sealed class TeacherWorkspaceForm : Form
     {
         private readonly TeacherWorkspaceDataService _data;
-        private readonly TabControl _tabs;
+        private readonly Panel _tabHost;
+        private readonly FlowLayoutPanel _tabHeader;
+        private readonly Panel _tabContent;
+        private readonly List<Panel> _workspacePages = new List<Panel>();
+        private readonly List<Button> _workspaceTabButtons = new List<Button>();
+        private readonly Dictionary<DataGridView, Label> _emptyStateLabels = new Dictionary<DataGridView, Label>();
+        private int _selectedWorkspaceTab = -1;
         private readonly Label _summaryGroups;
         private readonly Label _summaryStudents;
         private readonly Label _summaryDisciplines;
@@ -84,15 +90,36 @@ namespace StudentPerformancePredictor
             header.Resize += (s, e) => refresh.Location = new Point(header.ClientSize.Width - refresh.Width - 24, 26);
             Controls.Add(header);
 
-            _tabs = new TabControl
+            _tabHost = new Panel
             {
                 Dock = DockStyle.Fill,
-                Padding = new Point(18, 7),
-                Font = new Font("Segoe UI", 10f),
-                Appearance = TabAppearance.Normal
+                BackColor = _background
             };
-            Controls.Add(_tabs);
-            _tabs.BringToFront();
+            _tabContent = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _background
+            };
+            _tabHeader = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 50,
+                BackColor = _background,
+                Padding = new Padding(18, 5, 18, 5),
+                Margin = Padding.Empty,
+                WrapContents = false,
+                AutoScroll = false,
+                FlowDirection = FlowDirection.LeftToRight
+            };
+            _tabHeader.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(34, 52, 82)))
+                    e.Graphics.DrawLine(pen, 0, _tabHeader.Height - 1, _tabHeader.Width, _tabHeader.Height - 1);
+            };
+            _tabHost.Controls.Add(_tabContent);
+            _tabHost.Controls.Add(_tabHeader);
+            Controls.Add(_tabHost);
+            _tabHost.BringToFront();
 
             _summaryGroups = new Label();
             _summaryStudents = new Label();
@@ -110,9 +137,16 @@ namespace StudentPerformancePredictor
             _disciplineSelector = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 310,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = _surfaceAlt,
+                ForeColor = _text,
+                Width = 330,
+                Height = 34,
+                ItemHeight = 26,
                 Font = new Font("Segoe UI", 9.5f)
             };
+            _disciplineSelector.DrawItem += DrawLookupComboItem;
 
             BuildOverviewTab();
             BuildGroupsTab();
@@ -132,7 +166,7 @@ namespace StudentPerformancePredictor
                 Font = new Font("Segoe UI", 10f),
                 AutoSize = false,
                 Location = new Point(24, 22),
-                Size = new Size(1050, 48)
+                Size = new Size(1043, 48)
             };
             page.Controls.Add(intro);
 
@@ -145,8 +179,9 @@ namespace StudentPerformancePredictor
             };
             foreach (var card in cards) page.Controls.Add(card);
 
-            var workflow = CreateCard(new Point(24, 205), new Size(1064, 250));
-            workflow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            var workflow = CreateCard(new Point(24, 205), new Size(1043, 250));
+            workflow.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            AddSubtleOutline(workflow);
             workflow.Controls.Add(new Label
             {
                 Text = "Рекомендуемый порядок настройки",
@@ -179,11 +214,11 @@ namespace StudentPerformancePredictor
             var note = new Label
             {
                 Text = "Это первый рабочий слой новой системы. Старые прогнозы, история, эксперименты, мониторинг и веб-интерфейс пока сохранены отдельно и не затрагиваются.",
-                ForeColor = Color.FromArgb(112, 190, 178),
+                ForeColor = Color.FromArgb(190, 202, 222),
                 Font = new Font("Segoe UI", 9f),
                 AutoSize = false,
                 Location = new Point(28, 480),
-                Size = new Size(1030, 45)
+                Size = new Size(1039, 45)
             };
             page.Controls.Add(note);
         }
@@ -191,6 +226,8 @@ namespace StudentPerformancePredictor
         private Panel CreateMetricCard(string caption, Label value, int x)
         {
             var card = CreateCard(new Point(x, 100), new Size(245, 82));
+            card.BackColor = _surfaceAlt;
+            AddSubtleOutline(card);
             card.Controls.Add(new Label
             {
                 Text = caption,
@@ -231,18 +268,15 @@ namespace StudentPerformancePredictor
             };
             var left = CreateCard(new Point(0, 0), new Size(360, 500));
             left.Dock = DockStyle.Fill;
-            left.Controls.Add(CreateSectionTitle("Учебные группы"));
-            _groupsGrid.Dock = DockStyle.Fill;
-            _groupsGrid.Margin = new Padding(12);
+            left.Controls.Add(CreateGridHost(_groupsGrid, "Список групп пуст. Нажмите «Добавить группу», чтобы создать первую группу."));
+            AddCardTitle(left, "Учебные группы");
             _groupsGrid.SelectionChanged += (s, e) => RefreshMembers();
-            left.Controls.Add(_groupsGrid);
             split.Panel1.Controls.Add(left);
 
             var right = CreateCard(new Point(0, 0), new Size(600, 500));
             right.Dock = DockStyle.Fill;
-            right.Controls.Add(CreateSectionTitle("Студенты выбранной группы"));
-            _membersGrid.Dock = DockStyle.Fill;
-            right.Controls.Add(_membersGrid);
+            right.Controls.Add(CreateGridHost(_membersGrid, "Выберите группу слева, чтобы увидеть список студентов."));
+            AddCardTitle(right, "Студенты выбранной группы");
             split.Panel2.Controls.Add(right);
 
             page.Controls.Add(split);
@@ -271,16 +305,14 @@ namespace StudentPerformancePredictor
             };
             var yearsCard = CreateCard(new Point(0, 0), new Size(900, 230));
             yearsCard.Dock = DockStyle.Fill;
-            yearsCard.Controls.Add(CreateSectionTitle("Учебные годы"));
-            _yearsGrid.Dock = DockStyle.Fill;
-            yearsCard.Controls.Add(_yearsGrid);
+            yearsCard.Controls.Add(CreateGridHost(_yearsGrid, "Учебные годы ещё не созданы. Нажмите «Создать учебный год»."));
+            AddCardTitle(yearsCard, "Учебные годы");
             split.Panel1.Controls.Add(yearsCard);
 
             var periodsCard = CreateCard(new Point(0, 0), new Size(900, 300));
             periodsCard.Dock = DockStyle.Fill;
-            periodsCard.Controls.Add(CreateSectionTitle("Семестры и другие периоды"));
-            _periodsGrid.Dock = DockStyle.Fill;
-            periodsCard.Controls.Add(_periodsGrid);
+            periodsCard.Controls.Add(CreateGridHost(_periodsGrid, "Добавьте или выберите учебный год, затем создайте учебный период."));
+            AddCardTitle(periodsCard, "Семестры и другие периоды");
             split.Panel2.Controls.Add(periodsCard);
             page.Controls.Add(split);
             toolbar.BringToFront();
@@ -291,6 +323,8 @@ namespace StudentPerformancePredictor
             var page = NewTab("Библиотека");
             var toolbar = CreateToolbar(page);
             var addDiscipline = CreateButton("Новая дисциплина", _accent);
+            addDiscipline.Size = new Size(154, 36);
+            addDiscipline.Location = new Point(14, 8);
             addDiscipline.Click += (s, e) => AddDiscipline();
             toolbar.Controls.Add(addDiscipline);
 
@@ -299,10 +333,10 @@ namespace StudentPerformancePredictor
                 Text = "Дисциплина:",
                 ForeColor = _muted,
                 AutoSize = true,
-                Location = new Point(20, 16)
+                Location = new Point(184, 17)
             };
             toolbar.Controls.Add(selectorLabel);
-            _disciplineSelector.Location = new Point(112, 11);
+            _disciplineSelector.Location = new Point(270, 8);
             toolbar.Controls.Add(_disciplineSelector);
             _disciplineSelector.SelectedIndexChanged += (s, e) => RefreshLibraryTables();
 
@@ -330,9 +364,9 @@ namespace StudentPerformancePredictor
             addCategory.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             addCategory.Click += (s, e) => AddCategory();
             catToolbar.Controls.Add(addCategory);
-            categoriesCard.Controls.Add(_categoriesGrid);
+            categoriesCard.Controls.Add(CreateGridHost(_categoriesGrid, "Категорий пока нет. Нажмите «+ Категория», чтобы создать первую."));
             categoriesCard.Controls.Add(catToolbar);
-            _categoriesGrid.Dock = DockStyle.Fill;
+            catToolbar.BringToFront();
             split.Panel1.Controls.Add(categoriesCard);
 
             var templatesCard = CreateCard(new Point(0, 0), new Size(600, 500));
@@ -345,9 +379,9 @@ namespace StudentPerformancePredictor
             addTemplate.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             addTemplate.Click += (s, e) => AddTaskTemplate();
             taskToolbar.Controls.Add(addTemplate);
-            templatesCard.Controls.Add(_templatesGrid);
+            templatesCard.Controls.Add(CreateGridHost(_templatesGrid, "Шаблонов заданий пока нет. Нажмите «+ Задание», чтобы добавить первое."));
             templatesCard.Controls.Add(taskToolbar);
-            _templatesGrid.Dock = DockStyle.Fill;
+            taskToolbar.BringToFront();
             split.Panel2.Controls.Add(templatesCard);
 
             page.Controls.Add(split);
@@ -363,23 +397,67 @@ namespace StudentPerformancePredictor
 
             var card = CreateCard(new Point(0, 0), new Size(1000, 520));
             card.Dock = DockStyle.Fill;
-            card.Controls.Add(CreateSectionTitle("Дисциплина · группа · учебный период"));
-            _journalsGrid.Dock = DockStyle.Fill;
-            card.Controls.Add(_journalsGrid);
+            card.Controls.Add(CreateGridHost(_journalsGrid, "Учебных журналов пока нет. Нажмите «Создать учебный журнал», чтобы начать."));
+            AddCardTitle(card, "Дисциплина · группа · учебный период");
             page.Controls.Add(card);
             toolbar.BringToFront();
         }
 
-        private TabPage NewTab(string title)
+        private Panel NewTab(string title)
         {
-            var page = new TabPage(title)
+            int index = _workspacePages.Count;
+            var page = new Panel
             {
+                Dock = DockStyle.Fill,
                 BackColor = _background,
-                ForeColor = _text,
-                Padding = new Padding(18)
+                Padding = new Padding(18),
+                Visible = index == 0
             };
-            _tabs.TabPages.Add(page);
+
+            var tabButton = new Button
+            {
+                Text = title,
+                AutoSize = false,
+                Size = new Size(TextRenderer.MeasureText(title, new Font("Segoe UI", 10f, FontStyle.Bold)).Width + 34, 38),
+                Margin = new Padding(0, 0, 8, 0),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = index == 0 ? _surfaceAlt : _background,
+                ForeColor = index == 0 ? _text : _muted,
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+                TextAlign = ContentAlignment.MiddleCenter,
+                UseVisualStyleBackColor = false,
+                TabStop = false,
+                Cursor = Cursors.Hand
+            };
+            tabButton.FlatAppearance.BorderSize = 0;
+            tabButton.FlatAppearance.MouseOverBackColor = _surfaceAlt;
+            tabButton.Click += (s, e) => SelectWorkspaceTab(index);
+
+            _workspacePages.Add(page);
+            _workspaceTabButtons.Add(tabButton);
+            _tabContent.Controls.Add(page);
+            _tabHeader.Controls.Add(tabButton);
+
+            if (index == 0) SelectWorkspaceTab(0);
             return page;
+        }
+
+        private void SelectWorkspaceTab(int index)
+        {
+            if (index < 0 || index >= _workspacePages.Count) return;
+            _selectedWorkspaceTab = index;
+
+            for (int i = 0; i < _workspacePages.Count; i++)
+            {
+                bool selected = i == index;
+                _workspacePages[i].Visible = selected;
+                if (selected) _workspacePages[i].BringToFront();
+
+                Button button = _workspaceTabButtons[i];
+                button.BackColor = selected ? _surfaceAlt : _background;
+                button.ForeColor = selected ? _text : _muted;
+                button.FlatAppearance.MouseOverBackColor = _surfaceAlt;
+            }
         }
 
         private Panel CreateToolbar(Control parent)
@@ -387,9 +465,10 @@ namespace StudentPerformancePredictor
             var toolbar = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 56,
+                Height = 58,
                 BackColor = _background,
-                Padding = new Padding(12, 8, 12, 8)
+                Padding = new Padding(12, 8, 12, 8),
+                Tag = 14
             };
             parent.Controls.Add(toolbar);
             return toolbar;
@@ -398,11 +477,108 @@ namespace StudentPerformancePredictor
         private void AddToolbarButton(Panel toolbar, string caption, Action action)
         {
             var button = CreateButton(caption, _accent);
-            button.AutoSize = true;
-            button.MinimumSize = new Size(120, 34);
-            button.Location = new Point(14 + toolbar.Controls.Count * 145, 8);
+            int width = Math.Max(132, TextRenderer.MeasureText(caption, button.Font).Width + 30);
+            int x = toolbar.Tag is int ? (int)toolbar.Tag : 14;
+            button.AutoSize = false;
+            button.Size = new Size(width, 36);
+            button.Location = new Point(x, 8);
+            button.Margin = new Padding(0);
             button.Click += (s, e) => action();
             toolbar.Controls.Add(button);
+            toolbar.Tag = x + width + 10;
+        }
+
+        private void AddCardTitle(Panel card, string caption)
+        {
+            var title = CreateSectionTitle(caption);
+            title.Dock = DockStyle.Top;
+            title.Height = 40;
+            title.AutoSize = false;
+            title.TextAlign = ContentAlignment.MiddleLeft;
+            title.Padding = new Padding(4, 0, 0, 0);
+            card.Controls.Add(title);
+            title.BringToFront();
+        }
+
+        private Panel CreateGridHost(DataGridView grid, string emptyText)
+        {
+            var host = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _surface,
+                Padding = new Padding(0, 2, 0, 0)
+            };
+
+            grid.Dock = DockStyle.Fill;
+            host.Controls.Add(grid);
+
+            var emptyLabel = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = emptyText,
+                ForeColor = _muted,
+                BackColor = _surface,
+                Font = new Font("Segoe UI", 10f),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Padding = new Padding(28),
+                Visible = grid.Rows.Count == 0
+            };
+            host.Controls.Add(emptyLabel);
+            emptyLabel.BringToFront();
+
+            _emptyStateLabels[grid] = emptyLabel;
+            grid.DataBindingComplete += (s, e) => UpdateGridEmptyState(grid);
+            grid.RowsAdded += (s, e) => UpdateGridEmptyState(grid);
+            grid.RowsRemoved += (s, e) => UpdateGridEmptyState(grid);
+            return host;
+        }
+
+        private void UpdateGridEmptyState(DataGridView grid)
+        {
+            Label label;
+            if (!_emptyStateLabels.TryGetValue(grid, out label)) return;
+            bool empty = grid.Rows.Count == 0;
+            label.Visible = empty;
+            if (empty) label.BringToFront();
+        }
+
+        private void SetGridEmptyText(DataGridView grid, string message)
+        {
+            Label label;
+            if (_emptyStateLabels.TryGetValue(grid, out label))
+                label.Text = message;
+            UpdateGridEmptyState(grid);
+        }
+
+        private void AddSubtleOutline(Panel panel)
+        {
+            panel.Paint += (s, e) =>
+            {
+                Rectangle bounds = panel.ClientRectangle;
+                bounds.Width = Math.Max(0, bounds.Width - 1);
+                bounds.Height = Math.Max(0, bounds.Height - 1);
+                using (var pen = new Pen(Color.FromArgb(42, 63, 98)))
+                    e.Graphics.DrawRectangle(pen, bounds);
+            };
+        }
+
+        private void DrawLookupComboItem(object sender, DrawItemEventArgs e)
+        {
+            e.DrawBackground();
+            if (e.Index < 0) return;
+
+            var combo = sender as ComboBox;
+            if (combo == null) return;
+            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            Color back = selected ? Color.FromArgb(39, 68, 112) : _surfaceAlt;
+            using (var brush = new SolidBrush(back))
+                e.Graphics.FillRectangle(brush, e.Bounds);
+
+            string text = combo.GetItemText(combo.Items[e.Index]);
+            using (var brush = new SolidBrush(_text))
+            using (var font = new Font("Segoe UI", 9.5f))
+                e.Graphics.DrawString(text, font, brush, e.Bounds.Left + 8, e.Bounds.Top + 5);
+            e.DrawFocusRectangle();
         }
 
         private Button CreateButton(string caption, Color color)
@@ -454,8 +630,8 @@ namespace StudentPerformancePredictor
             {
                 BackgroundColor = _surface,
                 BorderStyle = BorderStyle.None,
-                GridColor = Color.FromArgb(38, 57, 91),
-                ForeColor = Color.FromArgb(29, 42, 64),
+                GridColor = Color.FromArgb(39, 55, 82),
+                ForeColor = _text,
                 Font = new Font("Segoe UI", 9f),
                 RowHeadersVisible = false,
                 AllowUserToAddRows = false,
@@ -466,27 +642,38 @@ namespace StudentPerformancePredictor
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 AutoGenerateColumns = true,
                 EnableHeadersVisualStyles = false,
+                ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+                RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+                CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
+                ColumnHeadersHeight = 40,
+                ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing,
+                ScrollBars = DataGridViewScrollBars.Vertical,
                 ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
                 {
-                    BackColor = Color.FromArgb(31, 51, 86),
-                    ForeColor = Color.White,
+                    BackColor = Color.FromArgb(27, 45, 76),
+                    ForeColor = _text,
                     Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                    SelectionBackColor = Color.FromArgb(31, 51, 86)
+                    SelectionBackColor = Color.FromArgb(27, 45, 76),
+                    SelectionForeColor = _text,
+                    Padding = new Padding(10, 4, 8, 4)
                 },
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
-                    BackColor = Color.FromArgb(245, 248, 253),
-                    ForeColor = Color.FromArgb(28, 42, 62),
-                    SelectionBackColor = Color.FromArgb(207, 224, 255),
-                    SelectionForeColor = Color.FromArgb(20, 38, 68)
+                    BackColor = _surfaceAlt,
+                    ForeColor = _text,
+                    SelectionBackColor = Color.FromArgb(39, 68, 112),
+                    SelectionForeColor = Color.White,
+                    Padding = new Padding(10, 4, 8, 4)
                 },
                 AlternatingRowsDefaultCellStyle = new DataGridViewCellStyle
                 {
-                    BackColor = Color.FromArgb(235, 241, 250),
-                    ForeColor = Color.FromArgb(28, 42, 62)
+                    BackColor = Color.FromArgb(17, 33, 62),
+                    ForeColor = _text,
+                    SelectionBackColor = Color.FromArgb(39, 68, 112),
+                    SelectionForeColor = Color.White
                 },
                 AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None,
-                RowTemplate = { Height = 31 }
+                RowTemplate = { Height = 36 }
             };
         }
 
@@ -518,6 +705,7 @@ namespace StudentPerformancePredictor
                 { "Code", "Номер группы" }, { "Name", "Название" }, { "StudentCount", "Студентов" }
             });
             HideColumn(_groupsGrid, "Id");
+            SetGridEmptyText(_groupsGrid, "Список групп пуст. Нажмите «Добавить группу», чтобы создать первую группу.");
             RefreshMembers();
         }
 
@@ -538,6 +726,9 @@ namespace StudentPerformancePredictor
             });
             HideColumn(_membersGrid, "StudentId");
             HideColumn(_membersGrid, "GroupId");
+            SetGridEmptyText(_membersGrid, groupId <= 0
+                ? "Выберите группу слева, чтобы увидеть список студентов."
+                : "В выбранной группе пока нет студентов. Нажмите «Добавить студента».");
         }
 
         private void RefreshPeriods()
@@ -548,6 +739,7 @@ namespace StudentPerformancePredictor
                 { "Name", "Учебный год" }, { "StartDate", "Начало" }, { "EndDate", "Окончание" }
             });
             HideColumn(_yearsGrid, "Id");
+            SetGridEmptyText(_yearsGrid, "Учебные годы ещё не созданы. Нажмите «Создать учебный год».");
 
             int yearId = SelectedGridId(_yearsGrid);
             _periodsGrid.DataSource = _data.GetStudyPeriods(yearId);
@@ -557,6 +749,9 @@ namespace StudentPerformancePredictor
             });
             HideColumn(_periodsGrid, "Id");
             HideColumn(_periodsGrid, "AcademicYearId");
+            SetGridEmptyText(_periodsGrid, yearId <= 0
+                ? "Создайте и выберите учебный год, чтобы добавить периоды."
+                : "Для выбранного учебного года пока нет периодов. Нажмите «Добавить период».");
         }
 
         private void RefreshLibrarySelectors()
@@ -592,6 +787,9 @@ namespace StudentPerformancePredictor
             });
             HideColumn(_categoriesGrid, "Id");
             HideColumn(_categoriesGrid, "DisciplineId");
+            SetGridEmptyText(_categoriesGrid, disciplineId <= 0
+                ? "Сначала создайте или выберите дисциплину."
+                : "Категорий пока нет. Нажмите «+ Категория», чтобы создать первую.");
 
             int categoryId = SelectedGridId(_categoriesGrid);
             _templatesGrid.DataSource = disciplineId > 0
@@ -604,6 +802,9 @@ namespace StudentPerformancePredictor
             HideColumn(_templatesGrid, "Id");
             HideColumn(_templatesGrid, "DisciplineId");
             HideColumn(_templatesGrid, "CategoryId");
+            SetGridEmptyText(_templatesGrid, disciplineId <= 0
+                ? "Сначала выберите дисциплину."
+                : "Шаблонов заданий пока нет. Нажмите «+ Задание», чтобы добавить первое.");
         }
 
         private void RefreshJournals()
@@ -617,6 +818,7 @@ namespace StudentPerformancePredictor
             HideColumn(_journalsGrid, "DisciplineId");
             HideColumn(_journalsGrid, "GroupId");
             HideColumn(_journalsGrid, "StudyPeriodId");
+            SetGridEmptyText(_journalsGrid, "Учебных журналов пока нет. Нажмите «Создать учебный журнал», чтобы начать.");
         }
 
         private int SelectedGridId(DataGridView grid)
@@ -976,7 +1178,10 @@ namespace StudentPerformancePredictor
             {
                 Location = new Point(x, y),
                 Width = width,
-                Height = 27,
+                Height = 30,
+                BackColor = _surfaceAlt,
+                ForeColor = _text,
+                BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Segoe UI", 9.5f)
             };
         }
@@ -987,11 +1192,18 @@ namespace StudentPerformancePredictor
             {
                 Location = new Point(x, y),
                 Width = width,
+                Height = 34,
                 DropDownStyle = ComboBoxStyle.DropDownList,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = _surfaceAlt,
+                ForeColor = _text,
+                ItemHeight = 26,
                 DataSource = items,
                 DisplayMember = "Name",
                 Font = new Font("Segoe UI", 9.5f)
             };
+            combo.DrawItem += DrawLookupComboItem;
             if (items.Count > 0) combo.SelectedIndex = 0;
             return combo;
         }
