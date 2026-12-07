@@ -278,7 +278,7 @@ namespace StudentPerformancePredictor
                 {
                     { "FullName", "Студент" },
                     { "CurrentAverageText", "Текущая средняя" },
-                    { "GradedTasks", "Оценено" },
+                    { "GradedTasks", "Работ в расчёте" },
                     { "AssignedTasks", "Назначено" },
                     { "CoverageText", "Покрытие весов" }
                 }, new[] { "StudentId" });
