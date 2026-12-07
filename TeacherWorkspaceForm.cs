@@ -412,6 +412,7 @@ namespace StudentPerformancePredictor
             var page = NewTab("Учебные журналы");
             var toolbar = CreateToolbar(page);
             AddToolbarButton(toolbar, "Создать учебный журнал", () => AddJournal());
+            AddToolbarButton(toolbar, "Открыть журнал", () => OpenSelectedJournal());
             AddToolbarButton(toolbar, "Обновить", () => RefreshJournals());
 
             var card = CreateCard(new Point(0, 0), new Size(1000, 520));
@@ -1062,6 +1063,28 @@ namespace StudentPerformancePredictor
                 : "Шаблонов заданий пока нет. Нажмите «+ Задание», чтобы добавить первое.");
         }
 
+        private void OpenSelectedJournal()
+        {
+            if (_journalsGrid.CurrentRow == null || _journalsGrid.CurrentRow.DataBoundItem == null)
+            {
+                MessageBox.Show(this, "Сначала выберите учебный журнал.", "Учебный журнал", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var journal = _journalsGrid.CurrentRow.DataBoundItem as WorkspaceJournalRow;
+            if (journal == null) return;
+
+            using (var form = new JournalAssessmentForm(_data, journal))
+                form.ShowDialog(this);
+
+            RefreshJournals();
+            WorkspaceSummary summary = _data.GetSummary();
+            _summaryGroups.Text = summary.Groups.ToString();
+            _summaryStudents.Text = summary.Students.ToString();
+            _summaryDisciplines.Text = summary.Disciplines.ToString();
+            _summaryJournals.Text = summary.Journals.ToString();
+        }
+
         private void RefreshJournals()
         {
             _journalsGrid.DataSource = _data.GetJournals();
@@ -1675,6 +1698,58 @@ CREATE TABLE IF NOT EXISTS WorkspaceJournals (
 CREATE INDEX IF NOT EXISTS IX_WorkspaceMemberships_GroupPeriod ON WorkspaceGroupMemberships(GroupId, StudyPeriodId);
 CREATE INDEX IF NOT EXISTS IX_WorkspaceTaskTemplates_Discipline ON WorkspaceTaskTemplates(DisciplineId, CategoryId);
 CREATE INDEX IF NOT EXISTS IX_WorkspaceJournals_Period ON WorkspaceJournals(StudyPeriodId);
+
+CREATE TABLE IF NOT EXISTS WorkspaceSharedCategoryWeights (
+    DisciplineId INTEGER NOT NULL,
+    StudyPeriodId INTEGER NOT NULL,
+    CategoryId INTEGER NOT NULL,
+    WeightPercent INTEGER NOT NULL CHECK(WeightPercent BETWEEN 0 AND 100),
+    UpdatedAt TEXT NOT NULL,
+    PRIMARY KEY(DisciplineId, StudyPeriodId, CategoryId),
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceJournalCategoryWeights (
+    JournalId INTEGER NOT NULL,
+    CategoryId INTEGER NOT NULL,
+    WeightPercent INTEGER NOT NULL CHECK(WeightPercent BETWEEN 0 AND 100),
+    UpdatedAt TEXT NOT NULL,
+    PRIMARY KEY(JournalId, CategoryId),
+    FOREIGN KEY(JournalId) REFERENCES WorkspaceJournals(Id) ON DELETE CASCADE,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceAssignedTasks (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    BatchId TEXT NOT NULL,
+    JournalId INTEGER NOT NULL,
+    StudentId TEXT NOT NULL,
+    TemplateId INTEGER NULL,
+    CategoryId INTEGER NOT NULL,
+    TitleSnapshot TEXT NOT NULL,
+    DescriptionSnapshot TEXT NOT NULL DEFAULT '',
+    Importance INTEGER NOT NULL CHECK(Importance BETWEEN 1 AND 100),
+    DueDate TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    SelectedAttemptId INTEGER NULL,
+    FOREIGN KEY(JournalId) REFERENCES WorkspaceJournals(Id) ON DELETE CASCADE,
+    FOREIGN KEY(StudentId) REFERENCES WorkspaceStudents(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(TemplateId) REFERENCES WorkspaceTaskTemplates(Id) ON DELETE SET NULL,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceTaskAttempts (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    AssignedTaskId INTEGER NOT NULL,
+    AttemptNumber INTEGER NOT NULL,
+    SubmittedAt TEXT NOT NULL,
+    Grade INTEGER NULL CHECK(Grade IS NULL OR Grade BETWEEN 0 AND 10),
+    Feedback TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    UNIQUE(AssignedTaskId, AttemptNumber),
+    FOREIGN KEY(AssignedTaskId) REFERENCES WorkspaceAssignedTasks(Id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceAssignedTasks_JournalStudent ON WorkspaceAssignedTasks(JournalId, StudentId);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceTaskAttempts_Assignment ON WorkspaceTaskAttempts(AssignedTaskId, AttemptNumber);
 ";
                 command.ExecuteNonQuery();
             }
@@ -1933,7 +2008,7 @@ ORDER BY c.Name, t.Title;";
 SELECT j.Id, j.DisciplineId, j.GroupId, j.StudyPeriodId,
        d.Name, g.Code, p.Name || ' · ' || y.Name,
        CASE WHEN j.SettingsMode = 1 THEN 'Независимые настройки' ELSE 'Общие настройки' END,
-       j.CreatedAt
+       j.CreatedAt, j.SettingsMode
 FROM WorkspaceJournals j
 JOIN WorkspaceDisciplines d ON d.Id = j.DisciplineId
 JOIN WorkspaceGroups g ON g.Id = j.GroupId
@@ -1953,7 +2028,8 @@ ORDER BY j.CreatedAt DESC;";
                             GroupCode = reader.GetString(5),
                             PeriodName = reader.GetString(6),
                             SettingsModeText = reader.GetString(7),
-                            CreatedAt = reader.GetString(8)
+                            CreatedAt = reader.GetString(8),
+                            IsIndependentSettings = reader.GetInt32(9) == 1
                         });
             }
             return list;
@@ -2129,6 +2205,635 @@ VALUES(@discipline, @category, @title, @description, @importance, @created);";
             }
         }
 
+        public List<WorkspaceJournalStudentRow> GetJournalStudents(int journalId)
+        {
+            var list = new List<WorkspaceJournalStudentRow>();
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+SELECT s.Id, s.FullName
+FROM WorkspaceJournals j
+JOIN WorkspaceGroupMemberships m ON m.GroupId = j.GroupId AND m.StudyPeriodId = j.StudyPeriodId
+JOIN WorkspaceStudents s ON s.Id = m.StudentId
+WHERE j.Id = @journal AND s.IsArchived = 0
+ORDER BY s.FullName;";
+                command.Parameters.AddWithValue("@journal", journalId);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        list.Add(new WorkspaceJournalStudentRow
+                        {
+                            StudentId = reader.GetString(0),
+                            FullName = reader.GetString(1)
+                        });
+            }
+            return list;
+        }
+
+        public List<WorkspaceLookup> GetJournalCategories(int journalId)
+        {
+            var list = new List<WorkspaceLookup>();
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+SELECT c.Id, c.Name
+FROM WorkspaceJournals j
+JOIN WorkspaceCategories c ON c.DisciplineId = j.DisciplineId
+WHERE j.Id = @journal AND c.IsArchived = 0
+ORDER BY c.Name;";
+                command.Parameters.AddWithValue("@journal", journalId);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        list.Add(new WorkspaceLookup { Id = reader.GetInt32(0), Name = reader.GetString(1) });
+            }
+            return list;
+        }
+
+        public List<WorkspaceTaskTemplateRow> GetJournalTemplates(int journalId)
+        {
+            var list = new List<WorkspaceTaskTemplateRow>();
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+SELECT t.Id, t.DisciplineId, IFNULL(t.CategoryId, 0), t.Title,
+       IFNULL(c.Name, 'Без категории'), t.DefaultImportance, t.Description
+FROM WorkspaceJournals j
+JOIN WorkspaceTaskTemplates t ON t.DisciplineId = j.DisciplineId
+LEFT JOIN WorkspaceCategories c ON c.Id = t.CategoryId
+WHERE j.Id = @journal AND t.IsArchived = 0
+ORDER BY c.Name, t.Title;";
+                command.Parameters.AddWithValue("@journal", journalId);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        list.Add(new WorkspaceTaskTemplateRow
+                        {
+                            Id = reader.GetInt32(0),
+                            DisciplineId = reader.GetInt32(1),
+                            CategoryId = reader.GetInt32(2),
+                            Title = reader.GetString(3),
+                            CategoryName = reader.GetString(4),
+                            DefaultImportance = reader.GetInt32(5),
+                            Description = reader.GetString(6)
+                        });
+            }
+            return list;
+        }
+
+        private Dictionary<int, int> ReadWeights(SqliteConnection connection, string tableName, string filterSql, Action<SqliteCommand> addParameters)
+        {
+            var result = new Dictionary<int, int>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "SELECT CategoryId, WeightPercent FROM " + tableName + " WHERE " + filterSql + ";";
+                addParameters(command);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        result[reader.GetInt32(0)] = reader.GetInt32(1);
+            }
+            return result;
+        }
+
+        private void InsertWeight(SqliteConnection connection, string tableName, string keyColumns, string keyValues, int categoryId, int weight, Action<SqliteCommand> addKeyParameters)
+        {
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "INSERT OR REPLACE INTO " + tableName +
+                    "(" + keyColumns + ", CategoryId, WeightPercent, UpdatedAt) VALUES(" + keyValues + ", @category, @weight, @updated);";
+                addKeyParameters(command);
+                command.Parameters.AddWithValue("@category", categoryId);
+                command.Parameters.AddWithValue("@weight", weight);
+                command.Parameters.AddWithValue("@updated", Now());
+                command.ExecuteNonQuery();
+            }
+        }
+
+        private Dictionary<int, int> EnsureSharedCategoryWeights(SqliteConnection connection, int disciplineId, int periodId, List<WorkspaceLookup> categories)
+        {
+            var weights = ReadWeights(connection, "WorkspaceSharedCategoryWeights",
+                "DisciplineId = @discipline AND StudyPeriodId = @period",
+                command =>
+                {
+                    command.Parameters.AddWithValue("@discipline", disciplineId);
+                    command.Parameters.AddWithValue("@period", periodId);
+                });
+
+            var active = new HashSet<int>();
+            foreach (var category in categories) active.Add(category.Id);
+            var activeExistingCount = 0;
+            foreach (int id in weights.Keys) if (active.Contains(id)) activeExistingCount++;
+
+            if (activeExistingCount == 0 && categories.Count > 0)
+            {
+                int baseWeight = 100 / categories.Count;
+                int remainder = 100 % categories.Count;
+                for (int i = 0; i < categories.Count; i++)
+                {
+                    int weight = baseWeight + (i < remainder ? 1 : 0);
+                    InsertWeight(connection, "WorkspaceSharedCategoryWeights",
+                        "DisciplineId, StudyPeriodId", "@discipline, @period", categories[i].Id, weight,
+                        command =>
+                        {
+                            command.Parameters.AddWithValue("@discipline", disciplineId);
+                            command.Parameters.AddWithValue("@period", periodId);
+                        });
+                    weights[categories[i].Id] = weight;
+                }
+            }
+            else
+            {
+                foreach (var category in categories)
+                {
+                    if (!weights.ContainsKey(category.Id))
+                    {
+                        InsertWeight(connection, "WorkspaceSharedCategoryWeights",
+                            "DisciplineId, StudyPeriodId", "@discipline, @period", category.Id, 0,
+                            command =>
+                            {
+                                command.Parameters.AddWithValue("@discipline", disciplineId);
+                                command.Parameters.AddWithValue("@period", periodId);
+                            });
+                        weights[category.Id] = 0;
+                    }
+                }
+            }
+
+            return weights;
+        }
+
+        public List<WorkspaceCategoryWeightRow> GetJournalCategoryWeights(int journalId)
+        {
+            int disciplineId;
+            int periodId;
+            bool independent;
+            using (var connection = OpenConnection())
+            {
+                using (var info = connection.CreateCommand())
+                {
+                    info.CommandText = "SELECT DisciplineId, StudyPeriodId, SettingsMode FROM WorkspaceJournals WHERE Id = @id AND IsArchived = 0;";
+                    info.Parameters.AddWithValue("@id", journalId);
+                    using (var reader = info.ExecuteReader())
+                    {
+                        if (!reader.Read()) throw new InvalidOperationException("Учебный журнал не найден.");
+                        disciplineId = reader.GetInt32(0);
+                        periodId = reader.GetInt32(1);
+                        independent = reader.GetInt32(2) == 1;
+                    }
+                }
+
+                List<WorkspaceLookup> categories = GetJournalCategories(journalId);
+                Dictionary<int, int> weights;
+                if (independent)
+                {
+                    weights = ReadWeights(connection, "WorkspaceJournalCategoryWeights", "JournalId = @journal",
+                        command => command.Parameters.AddWithValue("@journal", journalId));
+
+                    int activeCount = 0;
+                    var activeIds = new HashSet<int>();
+                    foreach (var category in categories) activeIds.Add(category.Id);
+                    foreach (int id in weights.Keys) if (activeIds.Contains(id)) activeCount++;
+
+                    if (activeCount == 0 && categories.Count > 0)
+                    {
+                        var shared = EnsureSharedCategoryWeights(connection, disciplineId, periodId, categories);
+                        foreach (var category in categories)
+                        {
+                            int value = shared.ContainsKey(category.Id) ? shared[category.Id] : 0;
+                            InsertWeight(connection, "WorkspaceJournalCategoryWeights",
+                                "JournalId", "@journal", category.Id, value,
+                                command => command.Parameters.AddWithValue("@journal", journalId));
+                            weights[category.Id] = value;
+                        }
+                    }
+                    else
+                    {
+                        foreach (var category in categories)
+                        {
+                            if (!weights.ContainsKey(category.Id))
+                            {
+                                InsertWeight(connection, "WorkspaceJournalCategoryWeights",
+                                    "JournalId", "@journal", category.Id, 0,
+                                    command => command.Parameters.AddWithValue("@journal", journalId));
+                                weights[category.Id] = 0;
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    weights = EnsureSharedCategoryWeights(connection, disciplineId, periodId, categories);
+                }
+
+                var result = new List<WorkspaceCategoryWeightRow>();
+                foreach (var category in categories)
+                    result.Add(new WorkspaceCategoryWeightRow
+                    {
+                        CategoryId = category.Id,
+                        CategoryName = category.Name,
+                        WeightPercent = weights.ContainsKey(category.Id) ? weights[category.Id] : 0
+                    });
+                return result;
+            }
+        }
+
+        public void SaveJournalCategoryWeights(int journalId, IList<WorkspaceCategoryWeightRow> values)
+        {
+            if (values == null || values.Count == 0)
+                throw new InvalidOperationException("В дисциплине пока нет категорий. Сначала создайте категории в библиотеке.");
+
+            int total = 0;
+            foreach (var value in values)
+            {
+                if (value.WeightPercent < 0 || value.WeightPercent > 100)
+                    throw new InvalidOperationException("Вес каждой категории должен находиться от 0 до 100%.");
+                total += value.WeightPercent;
+            }
+            if (total != 100)
+                throw new InvalidOperationException("Сумма весов категорий должна составлять ровно 100%. Сейчас: " + total + "%.");
+
+            using (var connection = OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                int disciplineId;
+                int periodId;
+                bool independent;
+                using (var info = connection.CreateCommand())
+                {
+                    info.Transaction = transaction;
+                    info.CommandText = "SELECT DisciplineId, StudyPeriodId, SettingsMode FROM WorkspaceJournals WHERE Id = @id;";
+                    info.Parameters.AddWithValue("@id", journalId);
+                    using (var reader = info.ExecuteReader())
+                    {
+                        if (!reader.Read()) throw new InvalidOperationException("Учебный журнал не найден.");
+                        disciplineId = reader.GetInt32(0);
+                        periodId = reader.GetInt32(1);
+                        independent = reader.GetInt32(2) == 1;
+                    }
+                }
+
+                var categories = new HashSet<int>();
+                using (var command = connection.CreateCommand())
+                {
+                    command.Transaction = transaction;
+                    command.CommandText = "SELECT Id FROM WorkspaceCategories WHERE DisciplineId = @discipline AND IsArchived = 0;";
+                    command.Parameters.AddWithValue("@discipline", disciplineId);
+                    using (var reader = command.ExecuteReader())
+                        while (reader.Read()) categories.Add(reader.GetInt32(0));
+                }
+
+                foreach (var value in values)
+                    if (!categories.Contains(value.CategoryId))
+                        throw new InvalidOperationException("Одна из категорий больше не относится к этой дисциплине.");
+
+                string table = independent ? "WorkspaceJournalCategoryWeights" : "WorkspaceSharedCategoryWeights";
+                using (var delete = connection.CreateCommand())
+                {
+                    delete.Transaction = transaction;
+                    delete.CommandText = independent
+                        ? "DELETE FROM WorkspaceJournalCategoryWeights WHERE JournalId = @journal;"
+                        : "DELETE FROM WorkspaceSharedCategoryWeights WHERE DisciplineId = @discipline AND StudyPeriodId = @period;";
+                    if (independent) delete.Parameters.AddWithValue("@journal", journalId);
+                    else
+                    {
+                        delete.Parameters.AddWithValue("@discipline", disciplineId);
+                        delete.Parameters.AddWithValue("@period", periodId);
+                    }
+                    delete.ExecuteNonQuery();
+                }
+
+                foreach (var value in values)
+                {
+                    InsertWeight(connection, table,
+                        independent ? "JournalId" : "DisciplineId, StudyPeriodId",
+                        independent ? "@journal" : "@discipline, @period",
+                        value.CategoryId, value.WeightPercent,
+                        command =>
+                        {
+                            if (independent) command.Parameters.AddWithValue("@journal", journalId);
+                            else
+                            {
+                                command.Parameters.AddWithValue("@discipline", disciplineId);
+                                command.Parameters.AddWithValue("@period", periodId);
+                            }
+                        });
+                }
+                transaction.Commit();
+            }
+        }
+
+        public List<WorkspaceAssignmentRow> GetJournalAssignments(int journalId, string studentId)
+        {
+            var list = new List<WorkspaceAssignmentRow>();
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+SELECT a.Id, a.StudentId, s.FullName, a.CategoryId, c.Name, a.TitleSnapshot,
+       a.Importance, IFNULL(a.DueDate, ''), selected.Grade,
+       (SELECT COUNT(*) FROM WorkspaceTaskAttempts allAttempts WHERE allAttempts.AssignedTaskId = a.Id),
+       IFNULL(selected.AttemptNumber, 0)
+FROM WorkspaceAssignedTasks a
+JOIN WorkspaceStudents s ON s.Id = a.StudentId
+JOIN WorkspaceCategories c ON c.Id = a.CategoryId
+LEFT JOIN WorkspaceTaskAttempts selected ON selected.Id = a.SelectedAttemptId AND selected.AssignedTaskId = a.Id
+WHERE a.JournalId = @journal AND (@student IS NULL OR a.StudentId = @student)
+ORDER BY s.FullName, c.Name, a.CreatedAt, a.TitleSnapshot;";
+                command.Parameters.AddWithValue("@journal", journalId);
+                command.Parameters.AddWithValue("@student", (object)studentId ?? DBNull.Value);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        list.Add(new WorkspaceAssignmentRow
+                        {
+                            Id = reader.GetInt32(0),
+                            StudentId = reader.GetString(1),
+                            StudentName = reader.GetString(2),
+                            CategoryId = reader.GetInt32(3),
+                            CategoryName = reader.GetString(4),
+                            TaskTitle = reader.GetString(5),
+                            Importance = reader.GetInt32(6),
+                            DueDate = reader.GetString(7),
+                            SelectedGrade = reader.IsDBNull(8) ? (int?)null : reader.GetInt32(8),
+                            AttemptCount = reader.GetInt32(9),
+                            SelectedAttemptNumber = reader.GetInt32(10)
+                        });
+            }
+            return list;
+        }
+
+        public List<WorkspaceStudentAssessmentSummary> GetJournalStudentSummaries(int journalId)
+        {
+            var students = GetJournalStudents(journalId);
+            var weights = GetJournalCategoryWeights(journalId);
+            var weightMap = new Dictionary<int, int>();
+            foreach (var weight in weights) weightMap[weight.CategoryId] = weight.WeightPercent;
+            var assignments = GetJournalAssignments(journalId, null);
+
+            var result = new List<WorkspaceStudentAssessmentSummary>();
+            foreach (var student in students)
+            {
+                var studentTasks = assignments.FindAll(a => a.StudentId == student.StudentId);
+                var categoryNumerators = new Dictionary<int, decimal>();
+                var categoryDenominators = new Dictionary<int, decimal>();
+                int graded = 0;
+
+                foreach (var task in studentTasks)
+                {
+                    if (!task.SelectedGrade.HasValue || task.Importance <= 0) continue;
+                    decimal importance = task.Importance;
+                    if (!categoryNumerators.ContainsKey(task.CategoryId))
+                    {
+                        categoryNumerators[task.CategoryId] = 0m;
+                        categoryDenominators[task.CategoryId] = 0m;
+                    }
+                    categoryNumerators[task.CategoryId] += task.SelectedGrade.Value * importance;
+                    categoryDenominators[task.CategoryId] += importance;
+                    graded++;
+                }
+
+                decimal weightedTotal = 0m;
+                decimal availableCategoryWeight = 0m;
+                foreach (var pair in categoryNumerators)
+                {
+                    int categoryWeight = weightMap.ContainsKey(pair.Key) ? weightMap[pair.Key] : 0;
+                    if (categoryWeight <= 0 || categoryDenominators[pair.Key] <= 0) continue;
+                    decimal categoryAverage = pair.Value / categoryDenominators[pair.Key];
+                    weightedTotal += categoryAverage * categoryWeight;
+                    availableCategoryWeight += categoryWeight;
+                }
+
+                string averageText = availableCategoryWeight > 0
+                    ? (weightedTotal / availableCategoryWeight).ToString("0.00", CultureInfo.CurrentCulture)
+                    : "—";
+                result.Add(new WorkspaceStudentAssessmentSummary
+                {
+                    StudentId = student.StudentId,
+                    FullName = student.FullName,
+                    CurrentAverageText = averageText,
+                    GradedTasks = graded,
+                    AssignedTasks = studentTasks.Count,
+                    CoverageText = availableCategoryWeight.ToString("0") + "%"
+                });
+            }
+            return result;
+        }
+
+        public void AssignTaskToStudents(int journalId, int categoryId, int? templateId, string title, string description,
+            int importance, DateTime? dueDate, IList<string> studentIds, bool saveToLibrary)
+        {
+            if (String.IsNullOrWhiteSpace(title)) throw new InvalidOperationException("Укажите название задания.");
+            if (importance < 1 || importance > 100) throw new InvalidOperationException("Важность задания должна быть от 1 до 100.");
+            if (studentIds == null || studentIds.Count == 0) throw new InvalidOperationException("Выберите хотя бы одного студента.");
+            if (categoryId <= 0) throw new InvalidOperationException("Выберите категорию задания.");
+
+            using (var connection = OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                int disciplineId;
+                int groupId;
+                int periodId;
+                using (var journalCommand = connection.CreateCommand())
+                {
+                    journalCommand.Transaction = transaction;
+                    journalCommand.CommandText = "SELECT DisciplineId, GroupId, StudyPeriodId FROM WorkspaceJournals WHERE Id = @journal AND IsArchived = 0;";
+                    journalCommand.Parameters.AddWithValue("@journal", journalId);
+                    using (var reader = journalCommand.ExecuteReader())
+                    {
+                        if (!reader.Read()) throw new InvalidOperationException("Учебный журнал не найден или архивирован.");
+                        disciplineId = reader.GetInt32(0);
+                        groupId = reader.GetInt32(1);
+                        periodId = reader.GetInt32(2);
+                    }
+                }
+
+                using (var categoryCommand = connection.CreateCommand())
+                {
+                    categoryCommand.Transaction = transaction;
+                    categoryCommand.CommandText = "SELECT COUNT(*) FROM WorkspaceCategories WHERE Id = @category AND DisciplineId = @discipline AND IsArchived = 0;";
+                    categoryCommand.Parameters.AddWithValue("@category", categoryId);
+                    categoryCommand.Parameters.AddWithValue("@discipline", disciplineId);
+                    if (Convert.ToInt32(categoryCommand.ExecuteScalar(), CultureInfo.InvariantCulture) != 1)
+                        throw new InvalidOperationException("Выбранная категория не относится к дисциплине этого журнала.");
+                }
+
+                if (saveToLibrary)
+                {
+                    using (var templateCommand = connection.CreateCommand())
+                    {
+                        templateCommand.Transaction = transaction;
+                        templateCommand.CommandText = @"INSERT INTO WorkspaceTaskTemplates(DisciplineId, CategoryId, Title, Description, DefaultImportance, CreatedAt)
+VALUES(@discipline, @category, @title, @description, @importance, @created);";
+                        templateCommand.Parameters.AddWithValue("@discipline", disciplineId);
+                        templateCommand.Parameters.AddWithValue("@category", categoryId);
+                        templateCommand.Parameters.AddWithValue("@title", title.Trim());
+                        templateCommand.Parameters.AddWithValue("@description", description ?? "");
+                        templateCommand.Parameters.AddWithValue("@importance", importance);
+                        templateCommand.Parameters.AddWithValue("@created", Now());
+                        templateCommand.ExecuteNonQuery();
+                    }
+                    using (var idCommand = connection.CreateCommand())
+                    {
+                        idCommand.Transaction = transaction;
+                        idCommand.CommandText = "SELECT last_insert_rowid();";
+                        templateId = Convert.ToInt32(idCommand.ExecuteScalar(), CultureInfo.InvariantCulture);
+                    }
+                }
+                else if (templateId.HasValue)
+                {
+                    using (var templateCheck = connection.CreateCommand())
+                    {
+                        templateCheck.Transaction = transaction;
+                        templateCheck.CommandText = "SELECT COUNT(*) FROM WorkspaceTaskTemplates WHERE Id = @id AND DisciplineId = @discipline;";
+                        templateCheck.Parameters.AddWithValue("@id", templateId.Value);
+                        templateCheck.Parameters.AddWithValue("@discipline", disciplineId);
+                        if (Convert.ToInt32(templateCheck.ExecuteScalar(), CultureInfo.InvariantCulture) != 1)
+                            throw new InvalidOperationException("Выбранный шаблон не относится к дисциплине этого журнала.");
+                    }
+                }
+
+                var uniqueStudents = new HashSet<string>(studentIds);
+                string batchId = Guid.NewGuid().ToString("D");
+                foreach (string studentId in uniqueStudents)
+                {
+                    using (var memberCheck = connection.CreateCommand())
+                    {
+                        memberCheck.Transaction = transaction;
+                        memberCheck.CommandText = "SELECT COUNT(*) FROM WorkspaceGroupMemberships WHERE StudentId = @student AND GroupId = @group AND StudyPeriodId = @period;";
+                        memberCheck.Parameters.AddWithValue("@student", studentId);
+                        memberCheck.Parameters.AddWithValue("@group", groupId);
+                        memberCheck.Parameters.AddWithValue("@period", periodId);
+                        if (Convert.ToInt32(memberCheck.ExecuteScalar(), CultureInfo.InvariantCulture) != 1)
+                            throw new InvalidOperationException("Один из выбранных студентов не состоит в группе этого журнала.");
+                    }
+
+                    using (var insert = connection.CreateCommand())
+                    {
+                        insert.Transaction = transaction;
+                        insert.CommandText = @"INSERT INTO WorkspaceAssignedTasks
+(BatchId, JournalId, StudentId, TemplateId, CategoryId, TitleSnapshot, DescriptionSnapshot, Importance, DueDate, CreatedAt)
+VALUES(@batch, @journal, @student, @template, @category, @title, @description, @importance, @due, @created);";
+                        insert.Parameters.AddWithValue("@batch", batchId);
+                        insert.Parameters.AddWithValue("@journal", journalId);
+                        insert.Parameters.AddWithValue("@student", studentId);
+                        insert.Parameters.AddWithValue("@template", templateId.HasValue ? (object)templateId.Value : DBNull.Value);
+                        insert.Parameters.AddWithValue("@category", categoryId);
+                        insert.Parameters.AddWithValue("@title", title.Trim());
+                        insert.Parameters.AddWithValue("@description", description ?? "");
+                        insert.Parameters.AddWithValue("@importance", importance);
+                        insert.Parameters.AddWithValue("@due", dueDate.HasValue ? (object)dueDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : DBNull.Value);
+                        insert.Parameters.AddWithValue("@created", Now());
+                        insert.ExecuteNonQuery();
+                    }
+                }
+                transaction.Commit();
+            }
+        }
+
+        public int AddTaskAttempt(int assignedTaskId, DateTime submittedAt, int? grade, string feedback)
+        {
+            if (grade.HasValue && (grade.Value < 0 || grade.Value > 10))
+                throw new InvalidOperationException("Оценка должна быть целым числом от 0 до 10.");
+
+            using (var connection = OpenConnection())
+            using (var transaction = connection.BeginTransaction())
+            {
+                int nextNumber;
+                using (var number = connection.CreateCommand())
+                {
+                    number.Transaction = transaction;
+                    number.CommandText = "SELECT COALESCE(MAX(AttemptNumber), 0) + 1 FROM WorkspaceTaskAttempts WHERE AssignedTaskId = @id;";
+                    number.Parameters.AddWithValue("@id", assignedTaskId);
+                    nextNumber = Convert.ToInt32(number.ExecuteScalar(), CultureInfo.InvariantCulture);
+                }
+
+                using (var insert = connection.CreateCommand())
+                {
+                    insert.Transaction = transaction;
+                    insert.CommandText = @"INSERT INTO WorkspaceTaskAttempts(AssignedTaskId, AttemptNumber, SubmittedAt, Grade, Feedback, CreatedAt)
+VALUES(@assignment, @number, @submitted, @grade, @feedback, @created);";
+                    insert.Parameters.AddWithValue("@assignment", assignedTaskId);
+                    insert.Parameters.AddWithValue("@number", nextNumber);
+                    insert.Parameters.AddWithValue("@submitted", submittedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    insert.Parameters.AddWithValue("@grade", grade.HasValue ? (object)grade.Value : DBNull.Value);
+                    insert.Parameters.AddWithValue("@feedback", feedback ?? "");
+                    insert.Parameters.AddWithValue("@created", Now());
+                    insert.ExecuteNonQuery();
+                }
+
+                using (var id = connection.CreateCommand())
+                {
+                    id.Transaction = transaction;
+                    id.CommandText = "SELECT last_insert_rowid();";
+                    int attemptId = Convert.ToInt32(id.ExecuteScalar(), CultureInfo.InvariantCulture);
+                    transaction.Commit();
+                    return attemptId;
+                }
+            }
+        }
+
+        public List<WorkspaceAttemptRow> GetTaskAttempts(int assignedTaskId)
+        {
+            var list = new List<WorkspaceAttemptRow>();
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+SELECT a.Id, a.AttemptNumber, a.SubmittedAt, a.Grade, a.Feedback,
+       CASE WHEN t.SelectedAttemptId = a.Id THEN 1 ELSE 0 END
+FROM WorkspaceTaskAttempts a
+JOIN WorkspaceAssignedTasks t ON t.Id = a.AssignedTaskId
+WHERE a.AssignedTaskId = @assignment
+ORDER BY a.AttemptNumber;";
+                command.Parameters.AddWithValue("@assignment", assignedTaskId);
+                using (var reader = command.ExecuteReader())
+                    while (reader.Read())
+                        list.Add(new WorkspaceAttemptRow
+                        {
+                            Id = reader.GetInt32(0),
+                            AttemptNumber = reader.GetInt32(1),
+                            SubmittedAt = reader.GetString(2),
+                            Grade = reader.IsDBNull(3) ? (int?)null : reader.GetInt32(3),
+                            Feedback = reader.GetString(4),
+                            IsSelected = reader.GetInt32(5) == 1
+                        });
+            }
+            return list;
+        }
+
+        public void UpdateTaskAttemptGrade(int attemptId, int grade, string feedback)
+        {
+            if (grade < 0 || grade > 10) throw new InvalidOperationException("Оценка должна быть целым числом от 0 до 10.");
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = "UPDATE WorkspaceTaskAttempts SET Grade = @grade, Feedback = @feedback WHERE Id = @id;";
+                command.Parameters.AddWithValue("@grade", grade);
+                command.Parameters.AddWithValue("@feedback", feedback ?? "");
+                command.Parameters.AddWithValue("@id", attemptId);
+                if (command.ExecuteNonQuery() != 1) throw new InvalidOperationException("Попытка не найдена.");
+            }
+        }
+
+        public void SelectTaskAttempt(int assignedTaskId, int attemptId)
+        {
+            using (var connection = OpenConnection())
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = @"
+UPDATE WorkspaceAssignedTasks
+SET SelectedAttemptId = @attempt
+WHERE Id = @assignment
+  AND EXISTS (
+      SELECT 1 FROM WorkspaceTaskAttempts a
+      WHERE a.Id = @attempt AND a.AssignedTaskId = @assignment AND a.Grade IS NOT NULL
+  );";
+                command.Parameters.AddWithValue("@attempt", attemptId);
+                command.Parameters.AddWithValue("@assignment", assignedTaskId);
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidOperationException("Выбранная попытка не найдена или в ней ещё не выставлена оценка.");
+            }
+        }
+
         public void CreateJournal(int disciplineId, int groupId, int periodId, bool independentSettings)
         {
             using (var connection = OpenConnection())
@@ -2237,5 +2942,58 @@ namespace StudentPerformancePredictor.Models
         public string PeriodName { get; set; }
         public string SettingsModeText { get; set; }
         public string CreatedAt { get; set; }
+        public bool IsIndependentSettings { get; set; }
+    }
+
+    internal sealed class WorkspaceJournalStudentRow
+    {
+        public string StudentId { get; set; }
+        public string FullName { get; set; }
+        public override string ToString() { return FullName; }
+    }
+
+    internal sealed class WorkspaceCategoryWeightRow
+    {
+        public int CategoryId { get; set; }
+        public string CategoryName { get; set; }
+        public int WeightPercent { get; set; }
+    }
+
+    internal sealed class WorkspaceAssignmentRow
+    {
+        public int Id { get; set; }
+        public string StudentId { get; set; }
+        public string StudentName { get; set; }
+        public int CategoryId { get; set; }
+        public string CategoryName { get; set; }
+        public string TaskTitle { get; set; }
+        public int Importance { get; set; }
+        public string DueDate { get; set; }
+        public int? SelectedGrade { get; set; }
+        public int AttemptCount { get; set; }
+        public int SelectedAttemptNumber { get; set; }
+        public string SelectedGradeText { get { return SelectedGrade.HasValue ? SelectedGrade.Value.ToString(CultureInfo.CurrentCulture) : "—"; } }
+    }
+
+    internal sealed class WorkspaceAttemptRow
+    {
+        public int Id { get; set; }
+        public int AttemptNumber { get; set; }
+        public string SubmittedAt { get; set; }
+        public int? Grade { get; set; }
+        public string GradeText { get { return Grade.HasValue ? Grade.Value.ToString(CultureInfo.CurrentCulture) : "Не оценено"; } }
+        public string Feedback { get; set; }
+        public bool IsSelected { get; set; }
+        public string SelectedText { get { return IsSelected ? "Учитывается" : ""; } }
+    }
+
+    internal sealed class WorkspaceStudentAssessmentSummary
+    {
+        public string StudentId { get; set; }
+        public string FullName { get; set; }
+        public string CurrentAverageText { get; set; }
+        public int GradedTasks { get; set; }
+        public int AssignedTasks { get; set; }
+        public string CoverageText { get; set; }
     }
 }
