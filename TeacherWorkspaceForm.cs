@@ -564,21 +564,26 @@ namespace StudentPerformancePredictor
 
         private void DrawLookupComboItem(object sender, DrawItemEventArgs e)
         {
-            e.DrawBackground();
-            if (e.Index < 0) return;
-
             var combo = sender as ComboBox;
             if (combo == null) return;
+
             bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
             Color back = selected ? Color.FromArgb(39, 68, 112) : _surfaceAlt;
             using (var brush = new SolidBrush(back))
                 e.Graphics.FillRectangle(brush, e.Bounds);
 
+            // При пустом списке тоже закрашиваем закрытую область тёмным цветом.
+            if (e.Index < 0) return;
+
             string text = combo.GetItemText(combo.Items[e.Index]);
-            using (var brush = new SolidBrush(_text))
-            using (var font = new Font("Segoe UI", 9.5f))
-                e.Graphics.DrawString(text, font, brush, e.Bounds.Left + 8, e.Bounds.Top + 5);
-            e.DrawFocusRectangle();
+            var textBounds = new Rectangle(e.Bounds.Left + 8, e.Bounds.Top, Math.Max(0, e.Bounds.Width - 16), e.Bounds.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                text,
+                combo.Font,
+                textBounds,
+                _text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         private Button CreateButton(string caption, Color color)
