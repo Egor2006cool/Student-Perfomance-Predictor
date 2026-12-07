@@ -585,7 +585,7 @@ namespace StudentPerformancePredictor
                     Size = new Size(0, 40),
                     AutoSize = false,
                     TextAlign = ContentAlignment.MiddleLeft,
-                    Padding = new Padding(12, 0, 8, 0),
+                    Padding = new Padding(10, 0, 8, 0),
                     Margin = Padding.Empty,
                     BackColor = Color.FromArgb(27, 45, 76),
                     ForeColor = _text,
@@ -615,19 +615,19 @@ namespace StudentPerformancePredictor
             grid.DefaultCellStyle.ForeColor = _text;
             grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
             grid.DefaultCellStyle.SelectionForeColor = Color.White;
-            grid.DefaultCellStyle.Padding = new Padding(12, 6, 8, 6);
+            grid.DefaultCellStyle.Padding = new Padding(10, 6, 8, 6);
 
             grid.RowsDefaultCellStyle.BackColor = Color.FromArgb(10, 18, 34);
             grid.RowsDefaultCellStyle.ForeColor = _text;
             grid.RowsDefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
             grid.RowsDefaultCellStyle.SelectionForeColor = Color.White;
-            grid.RowsDefaultCellStyle.Padding = new Padding(12, 6, 8, 6);
+            grid.RowsDefaultCellStyle.Padding = new Padding(10, 6, 8, 6);
 
             grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(13, 23, 41);
             grid.AlternatingRowsDefaultCellStyle.ForeColor = _text;
             grid.AlternatingRowsDefaultCellStyle.SelectionBackColor = Color.FromArgb(38, 91, 166);
             grid.AlternatingRowsDefaultCellStyle.SelectionForeColor = Color.White;
-            grid.AlternatingRowsDefaultCellStyle.Padding = new Padding(12, 6, 8, 6);
+            grid.AlternatingRowsDefaultCellStyle.Padding = new Padding(10, 6, 8, 6);
             grid.RowTemplate.Height = 40;
             body.Controls.Add(grid);
 
@@ -961,7 +961,7 @@ namespace StudentPerformancePredictor
                 FillWeight = fillWeight,
                 MinimumWidth = 90
             };
-            column.DefaultCellStyle.Padding = new Padding(8, 4, 8, 4);
+            column.DefaultCellStyle.Padding = new Padding(10, 6, 8, 6);
             column.HeaderCell.Style.Padding = new Padding(10, 4, 8, 4);
             return column;
         }
@@ -1093,8 +1093,8 @@ namespace StudentPerformancePredictor
 
         private void SetHeaders(DataGridView grid, Dictionary<string, string> headers)
         {
-            // Некоторые WinForms-сборки создают колонки после назначения DataSource.
-            // Принудительно включаем заголовки и применяем подписи после каждой привязки.
+            // Применяем подписи и единые отступы после назначения DataSource.
+            // Видимость встроенной шапки здесь не меняем: её задаёт конкретный экран.
             grid.EnableHeadersVisualStyles = false;
             grid.ColumnHeadersHeight = 42;
             if (grid.Columns.Count == 0)
