@@ -84,17 +84,15 @@ namespace StudentPerformancePredictor
             };
             header.Controls.Add(title);
             header.Controls.Add(subtitle);
-            Controls.Add(header);
-
             var toolbar = new FlowLayoutPanel
             {
-                Dock = DockStyle.Top,
-                Height = 54,
+                Dock = DockStyle.Fill,
                 BackColor = _background,
                 Padding = new Padding(18, 7, 18, 5),
                 WrapContents = false,
                 AutoScroll = true,
-                FlowDirection = FlowDirection.LeftToRight
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = Padding.Empty
             };
             AddToolbarButton(toolbar, "Веса категорий", () => EditCategoryWeights());
             AddToolbarButton(toolbar, "Назначить из библиотеки", () => ShowAssignmentDialog(true));
@@ -102,18 +100,17 @@ namespace StudentPerformancePredictor
             AddToolbarButton(toolbar, "Добавить попытку", () => AddAttempt());
             AddToolbarButton(toolbar, "История попыток", () => ShowAttemptHistory());
             AddToolbarButton(toolbar, "Обновить", () => RefreshAll());
-            Controls.Add(toolbar);
 
             var split = new SplitContainer
             {
-                Size = new Size(1260, 700),
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
                 SplitterDistance = 270,
                 Panel1MinSize = 190,
                 Panel2MinSize = 250,
                 BackColor = _background,
-                BorderStyle = BorderStyle.None
+                BorderStyle = BorderStyle.None,
+                Margin = Padding.Empty
             };
 
             var studentsCard = CreateCard();
@@ -163,9 +160,28 @@ namespace StudentPerformancePredictor
             assignmentsTitle.BringToFront();
             split.Panel2.Controls.Add(assignmentsCard);
 
-            Controls.Add(split);
-            toolbar.BringToFront();
-            header.BringToFront();
+            // Use explicit layout rows instead of overlapping Dock=Top/Dock=Fill
+            // controls. This guarantees the header and action bar remain visible.
+            var rootLayout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = _background,
+                ColumnCount = 1,
+                RowCount = 3,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 82f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54f));
+            rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            header.Dock = DockStyle.Fill;
+            toolbar.Dock = DockStyle.Fill;
+            split.Dock = DockStyle.Fill;
+            rootLayout.Controls.Add(header, 0, 0);
+            rootLayout.Controls.Add(toolbar, 0, 1);
+            rootLayout.Controls.Add(split, 0, 2);
+            Controls.Add(rootLayout);
 
             _studentsGrid.SelectionChanged += (s, e) =>
             {
