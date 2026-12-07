@@ -357,6 +357,21 @@ namespace StudentPerformancePredictor
             toolbar.Controls.Add(_disciplineSelector);
             _disciplineSelector.SelectedIndexChanged += (s, e) => RefreshLibraryTables();
 
+            // Дублируем основные действия библиотеки в верхней панели.
+            // Они остаются видимыми даже если внутренняя панель карточки
+            // категорий или шаблонов сжимается.
+            var addCategoryTop = CreateButton("Добавить категорию", _accent);
+            addCategoryTop.Size = new Size(148, 36);
+            addCategoryTop.Location = new Point(615, 8);
+            addCategoryTop.Click += (s, e) => AddCategory();
+            toolbar.Controls.Add(addCategoryTop);
+
+            var addTemplateTop = CreateButton("Новое задание", Color.FromArgb(37, 61, 105));
+            addTemplateTop.Size = new Size(132, 36);
+            addTemplateTop.Location = new Point(773, 8);
+            addTemplateTop.Click += (s, e) => AddTaskTemplate();
+            toolbar.Controls.Add(addTemplateTop);
+
             var split = new SplitContainer
             {
                 // Начальный размер необходим, чтобы SplitterDistance не проверялся
@@ -381,7 +396,7 @@ namespace StudentPerformancePredictor
             addCategory.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             addCategory.Click += (s, e) => AddCategory();
             catToolbar.Controls.Add(addCategory);
-            categoriesCard.Controls.Add(CreateGridHost(_categoriesGrid, "Категорий пока нет. Нажмите «+ Категория», чтобы создать первую."));
+            categoriesCard.Controls.Add(CreateGridHost(_categoriesGrid, "Категорий пока нет. Нажмите «Добавить категорию» в верхней панели или «+ Категория» над списком."));
             AddSubtleOutline(categoriesCard);
             categoriesCard.Controls.Add(catToolbar);
             catToolbar.BringToFront();
