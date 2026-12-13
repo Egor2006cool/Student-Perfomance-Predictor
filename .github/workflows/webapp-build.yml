@@ -6,6 +6,11 @@ on:
     paths:
       - "WebApp/**"
       - "StudentPerformancePredictor.sln"
+      - "StudentPerformancePredictor.csproj"
+      - "packages.config"
+      - "MainForm.cs"
+      - "Services/**"
+      - "Models/**"
       - ".github/workflows/webapp-build.yml"
   pull_request:
     paths:
@@ -27,3 +32,13 @@ jobs:
         run: dotnet restore WebApp/StudentPerformance.Web.csproj
       - name: Build
         run: dotnet build WebApp/StudentPerformance.Web.csproj --no-restore --configuration Release
+
+  winforms-build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Restore WinForms NuGet packages
+        run: nuget restore StudentPerformancePredictor.sln -PackagesDirectory ..\\packages
+      - name: Build .NET Framework 4.8 application
+        run: msbuild StudentPerformancePredictor.csproj /t:Build /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
