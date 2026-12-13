@@ -21,6 +21,8 @@
         <form method="post" asp-page-handler="CreateTeacher" class="form-stack">
             <label asp-for="NewUserName">Логин</label>
             <input asp-for="NewUserName" minlength="3" maxlength="32" autocomplete="off" required />
+            <label asp-for="NewUserRole">Роль</label>
+            <select asp-for="NewUserRole"><option value="Teacher">Преподаватель</option><option value="Administrator">Администратор</option></select>
             <label asp-for="NewPassword">Временный пароль</label>
             <input asp-for="NewPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required />
             <p class="form-hint">Передайте пароль преподавателю безопасным способом. Минимальная длина — 12 символов.</p>
