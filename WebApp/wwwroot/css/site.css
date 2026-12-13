@@ -100,3 +100,33 @@ h1,h2,h3,p{margin-top:0}h1{font-size:29px;letter-spacing:-.04em;margin:4px 0 7px
 .attendance-select{width:min(100%,260px);height:36px;border:1px solid #334662;border-radius:8px;background:#0e192b;color:var(--text);padding:6px 9px}
 @media(max-width:900px){.attendance-create-form{grid-template-columns:1fr 1fr}.attendance-topic-field{grid-column:1/-1}.attendance-intro{align-items:flex-start;flex-direction:column}}
 @media(max-width:650px){.attendance-create-form{grid-template-columns:1fr}.attendance-topic-field{grid-column:auto}.attendance-toolbar,.attendance-save-row{align-items:stretch;flex-direction:column}.attendance-session-table{min-width:760px}.attendance-student-table{min-width:420px}.attendance-intro{padding:12px}}
+
+
+/* Academic history */
+.history-filter-panel{margin-bottom:16px}
+.history-filter-form{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,1fr) auto;gap:12px;align-items:end}
+.history-filter-form .form-field select{width:100%;height:38px;border:1px solid #334662;border-radius:8px;background:#0e192b;color:var(--text);padding:8px 10px}
+.history-filter-form .btn{height:38px;white-space:nowrap}
+.history-explainer{display:flex;align-items:flex-start;gap:12px;margin:0 0 16px;padding:15px 17px;border:1px solid #2e4564;border-radius:12px;background:#111f34}
+.history-explainer-icon{display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border-radius:9px;background:#1a3352;color:#9bbaff;font-size:18px;font-weight:700}
+.history-explainer strong{font-size:12px;color:var(--text)}
+.history-explainer p{margin:5px 0 0;color:var(--muted);font-size:11px;line-height:1.55}
+.history-grades-panel{margin-bottom:18px}
+.history-table-wrap{overflow:auto}
+.history-grade-table{width:100%;min-width:860px;border-collapse:collapse}
+.history-grade-table th,.history-grade-table td{padding:10px 11px;border-bottom:1px solid #263a55;text-align:left;vertical-align:middle}
+.history-grade-table th{color:#8fa4c4;font-size:9px;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.history-grade-table td{color:#d5dfed;font-size:11px}
+.history-grade-input{width:105px;height:36px;border:1px solid #334662;border-radius:8px;background:#0e192b;color:var(--text);padding:7px 9px}
+.history-source-select{width:100%;min-width:190px;height:36px;border:1px solid #334662;border-radius:8px;background:#0e192b;color:var(--text);padding:6px 9px}
+.history-source-details{width:100%;min-width:230px;height:36px;border:1px solid #334662;border-radius:8px;background:#0e192b;color:var(--text);padding:7px 9px}
+.history-form-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 16px}
+.history-form-footer .form-hint{max-width:620px;margin:0}
+.previous-grade-panel{margin:0 0 16px}
+.previous-grade-table{width:100%;border-collapse:collapse}
+.previous-grade-table th,.previous-grade-table td{padding:9px 10px;border-bottom:1px solid #263a55;text-align:left;vertical-align:middle}
+.previous-grade-table th{font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:#8fa4c4}
+.previous-grade-table td{font-size:11px;color:#d5dfed}
+.history-source-subtext{display:block;color:var(--muted);font-size:10px;margin-top:3px;max-width:340px;overflow-wrap:anywhere}
+@media(max-width:850px){.history-filter-form{grid-template-columns:1fr 1fr}.history-filter-form .btn{grid-column:1/-1;justify-self:start}}
+@media(max-width:650px){.history-filter-form{grid-template-columns:1fr}.history-filter-form .btn{grid-column:auto}.history-form-footer{align-items:stretch;flex-direction:column}.previous-grade-panel .panel-heading{align-items:flex-start;flex-direction:column}}
