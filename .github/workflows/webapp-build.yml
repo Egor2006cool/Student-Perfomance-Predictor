@@ -49,7 +49,7 @@ jobs:
         shell: pwsh
         run: |
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
-          $vswherePath = Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\\vswhere.exe'
+          $vswherePath = Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'
           if (-not (Test-Path $vswherePath)) { throw "vswhere.exe was not found." }
           $msbuildPath = & $vswherePath -latest -products '*' -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
           if (-not $msbuildPath) { throw "MSBuild.exe was not found in the Visual Studio installation." }
