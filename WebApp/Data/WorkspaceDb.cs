@@ -583,11 +583,18 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
 
     public void CreateGroup(string code, string name)
     {
+        string normalizedCode = (code ?? string.Empty).Trim();
+        string normalizedName = (name ?? string.Empty).Trim();
+        if (normalizedCode.Length is < 1 or > 50)
+            throw new InvalidOperationException("Код группы должен содержать от 1 до 50 символов.");
+        if (normalizedName.Length > 150)
+            throw new InvalidOperationException("Название группы не должно превышать 150 символов.");
+
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO WorkspaceGroups(Code, Name, CreatedAt) VALUES(@code, @name, @created);";
-        command.Parameters.AddWithValue("@code", code.Trim());
-        command.Parameters.AddWithValue("@name", name.Trim());
+        command.Parameters.AddWithValue("@code", normalizedCode);
+        command.Parameters.AddWithValue("@name", normalizedName);
         command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         command.ExecuteNonQuery();
     }
@@ -814,49 +821,87 @@ VALUES(@year, @name, @start, @end, @created);";
 
     public void CreateDiscipline(string name, string description)
     {
+        string normalizedName = (name ?? string.Empty).Trim();
+        string normalizedDescription = (description ?? string.Empty).Trim();
+        if (normalizedName.Length is < 1 or > 150)
+            throw new InvalidOperationException("Название дисциплины должно содержать от 1 до 150 символов.");
+        if (normalizedDescription.Length > 2000)
+            throw new InvalidOperationException("Описание дисциплины не должно превышать 2000 символов.");
+
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = "INSERT INTO WorkspaceDisciplines(Name, Description, CreatedAt) VALUES(@name, @description, @created);";
-        command.Parameters.AddWithValue("@name", name.Trim());
-        command.Parameters.AddWithValue("@description", description.Trim());
+        command.Parameters.AddWithValue("@name", normalizedName);
+        command.Parameters.AddWithValue("@description", normalizedDescription);
         command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         command.ExecuteNonQuery();
     }
 
     public void CreateCategory(int disciplineId, string name)
     {
+        string normalizedName = (name ?? string.Empty).Trim();
+        if (normalizedName.Length is < 1 or > 100)
+            throw new InvalidOperationException("Название категории должно содержать от 1 до 100 символов.");
+
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO WorkspaceCategories(DisciplineId, Name, CreatedAt) VALUES(@discipline, @name, @created);";
+        command.CommandText = @"
+INSERT INTO WorkspaceCategories(DisciplineId, Name, CreatedAt)
+SELECT @discipline, @name, @created
+WHERE EXISTS (
+    SELECT 1 FROM WorkspaceDisciplines
+    WHERE Id = @discipline AND IsArchived = 0
+);";
         command.Parameters.AddWithValue("@discipline", disciplineId);
-        command.Parameters.AddWithValue("@name", name.Trim());
+        command.Parameters.AddWithValue("@name", normalizedName);
         command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        command.ExecuteNonQuery();
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidOperationException("Дисциплина не найдена или архивирована.");
     }
 
     public void CreateTaskTemplate(int disciplineId, int categoryId, string title, string description, int importance)
     {
-        if (importance is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(importance), "Важность должна быть от 1 до 100.");
+        string normalizedTitle = (title ?? string.Empty).Trim();
+        string normalizedDescription = (description ?? string.Empty).Trim();
+        if (normalizedTitle.Length is < 1 or > 200)
+            throw new InvalidOperationException("Название шаблона должно содержать от 1 до 200 символов.");
+        if (normalizedDescription.Length > 5000)
+            throw new InvalidOperationException("Описание шаблона не должно превышать 5000 символов.");
+        if (importance is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(importance), "Важность должна быть от 1 до 100.");
+
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = @"
 INSERT INTO WorkspaceTaskTemplates(DisciplineId, CategoryId, Title, Description, DefaultImportance, CreatedAt)
 SELECT @discipline, @category, @title, @description, @importance, @created
-WHERE EXISTS (SELECT 1 FROM WorkspaceCategories WHERE Id = @category AND DisciplineId = @discipline AND IsArchived = 0);";
+WHERE EXISTS (
+    SELECT 1
+    FROM WorkspaceCategories c
+    JOIN WorkspaceDisciplines d ON d.Id = c.DisciplineId
+    WHERE c.Id = @category
+      AND c.DisciplineId = @discipline
+      AND c.IsArchived = 0
+      AND d.IsArchived = 0
+);";
         command.Parameters.AddWithValue("@discipline", disciplineId);
         command.Parameters.AddWithValue("@category", categoryId);
-        command.Parameters.AddWithValue("@title", title.Trim());
-        command.Parameters.AddWithValue("@description", description.Trim());
+        command.Parameters.AddWithValue("@title", normalizedTitle);
+        command.Parameters.AddWithValue("@description", normalizedDescription);
         command.Parameters.AddWithValue("@importance", importance);
         command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         if (command.ExecuteNonQuery() != 1)
-            throw new InvalidOperationException("Выбранная категория не относится к этой дисциплине или уже архивирована.");
+            throw new InvalidOperationException("Выбранная категория или дисциплина не найдена либо архивирована.");
     }
 
     public void UpdateTaskTemplate(int disciplineId, int templateId, int categoryId, string title, string description, int importance)
     {
-        if (string.IsNullOrWhiteSpace(title))
-            throw new InvalidOperationException("Укажите название шаблона.");
+        string normalizedTitle = (title ?? string.Empty).Trim();
+        string normalizedDescription = (description ?? string.Empty).Trim();
+        if (normalizedTitle.Length is < 1 or > 200)
+            throw new InvalidOperationException("Название шаблона должно содержать от 1 до 200 символов.");
+        if (normalizedDescription.Length > 5000)
+            throw new InvalidOperationException("Описание шаблона не должно превышать 5000 символов.");
         if (importance is < 1 or > 100)
             throw new InvalidOperationException("Важность должна быть от 1 до 100.");
 
@@ -876,8 +921,8 @@ WHERE Id = @template
       WHERE Id = @category AND DisciplineId = @discipline AND IsArchived = 0
   );";
         command.Parameters.AddWithValue("@category", categoryId);
-        command.Parameters.AddWithValue("@title", title.Trim());
-        command.Parameters.AddWithValue("@description", description ?? string.Empty);
+        command.Parameters.AddWithValue("@title", normalizedTitle);
+        command.Parameters.AddWithValue("@description", normalizedDescription);
         command.Parameters.AddWithValue("@importance", importance);
         command.Parameters.AddWithValue("@template", templateId);
         command.Parameters.AddWithValue("@discipline", disciplineId);
@@ -1406,8 +1451,12 @@ ORDER BY a.AttemptNumber;";
         IReadOnlyCollection<string> studentIds,
         bool saveToLibrary)
     {
-        if (string.IsNullOrWhiteSpace(title))
-            throw new InvalidOperationException("Укажите название задания.");
+        string normalizedTitle = (title ?? string.Empty).Trim();
+        string normalizedDescription = (description ?? string.Empty).Trim();
+        if (normalizedTitle.Length is < 1 or > 200)
+            throw new InvalidOperationException("Название задания должно содержать от 1 до 200 символов.");
+        if (normalizedDescription.Length > 5000)
+            throw new InvalidOperationException("Описание задания не должно превышать 5000 символов.");
         if (importance is < 1 or > 100)
             throw new InvalidOperationException("Важность задания должна быть от 1 до 100.");
         if (categoryId <= 0)
@@ -1487,8 +1536,8 @@ INSERT INTO WorkspaceTaskTemplates(DisciplineId, CategoryId, Title, Description,
 VALUES(@discipline, @category, @title, @description, @importance, @created);";
             templateInsert.Parameters.AddWithValue("@discipline", disciplineId);
             templateInsert.Parameters.AddWithValue("@category", categoryId);
-            templateInsert.Parameters.AddWithValue("@title", title.Trim());
-            templateInsert.Parameters.AddWithValue("@description", description ?? "");
+            templateInsert.Parameters.AddWithValue("@title", normalizedTitle);
+            templateInsert.Parameters.AddWithValue("@description", normalizedDescription);
             templateInsert.Parameters.AddWithValue("@importance", importance);
             templateInsert.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             templateInsert.ExecuteNonQuery();
@@ -1527,8 +1576,8 @@ VALUES(@batch, @journal, @student, @template, @category, @title, @description, @
             insert.Parameters.AddWithValue("@student", studentId);
             insert.Parameters.AddWithValue("@template", templateId.HasValue ? templateId.Value : DBNull.Value);
             insert.Parameters.AddWithValue("@category", categoryId);
-            insert.Parameters.AddWithValue("@title", title.Trim());
-            insert.Parameters.AddWithValue("@description", description ?? "");
+            insert.Parameters.AddWithValue("@title", normalizedTitle);
+            insert.Parameters.AddWithValue("@description", normalizedDescription);
             insert.Parameters.AddWithValue("@importance", importance);
             insert.Parameters.AddWithValue("@due", dueDate.HasValue ? dueDate.Value.ToString("yyyy-MM-dd") : DBNull.Value);
             insert.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -1542,6 +1591,8 @@ VALUES(@batch, @journal, @student, @template, @category, @title, @description, @
     {
         if (grade.HasValue && grade.Value is < 0 or > 10)
             throw new InvalidOperationException("Оценка должна быть целым числом от 0 до 10.");
+        if ((feedback ?? string.Empty).Length > 4000)
+            throw new InvalidOperationException("Комментарий к попытке не должен превышать 4000 символов.");
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
@@ -1549,7 +1600,11 @@ VALUES(@batch, @journal, @student, @template, @category, @title, @description, @
         using (var taskCheck = connection.CreateCommand())
         {
             taskCheck.Transaction = transaction;
-            taskCheck.CommandText = "SELECT COUNT(*) FROM WorkspaceAssignedTasks WHERE Id = @task AND JournalId = @journal;";
+            taskCheck.CommandText = @"
+SELECT COUNT(*)
+FROM WorkspaceAssignedTasks a
+JOIN WorkspaceJournals j ON j.Id = a.JournalId
+WHERE a.Id = @task AND a.JournalId = @journal AND j.IsArchived = 0;";
             taskCheck.Parameters.AddWithValue("@task", assignedTaskId);
             taskCheck.Parameters.AddWithValue("@journal", journalId);
             if (Convert.ToInt32(taskCheck.ExecuteScalar()) != 1)
@@ -1591,6 +1646,8 @@ VALUES(@assignment, @number, @submitted, @grade, @feedback, @created);";
     {
         if (grade is < 0 or > 10)
             throw new InvalidOperationException("Оценка должна быть целым числом от 0 до 10.");
+        if ((feedback ?? string.Empty).Length > 4000)
+            throw new InvalidOperationException("Комментарий к попытке не должен превышать 4000 символов.");
 
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -1599,8 +1656,12 @@ UPDATE WorkspaceTaskAttempts
 SET Grade = @grade, Feedback = @feedback
 WHERE Id = @attempt
   AND EXISTS (
-      SELECT 1 FROM WorkspaceAssignedTasks t
-      WHERE t.Id = WorkspaceTaskAttempts.AssignedTaskId AND t.JournalId = @journal
+      SELECT 1
+      FROM WorkspaceAssignedTasks t
+      JOIN WorkspaceJournals j ON j.Id = t.JournalId
+      WHERE t.Id = WorkspaceTaskAttempts.AssignedTaskId
+        AND t.JournalId = @journal
+        AND j.IsArchived = 0
   );";
         command.Parameters.AddWithValue("@grade", grade);
         command.Parameters.AddWithValue("@feedback", feedback ?? "");
@@ -1618,6 +1679,10 @@ WHERE Id = @attempt
 UPDATE WorkspaceAssignedTasks
 SET SelectedAttemptId = @attempt
 WHERE Id = @assignment AND JournalId = @journal
+  AND EXISTS (
+      SELECT 1 FROM WorkspaceJournals j
+      WHERE j.Id = @journal AND j.IsArchived = 0
+  )
   AND EXISTS (
       SELECT 1 FROM WorkspaceTaskAttempts a
       WHERE a.Id = @attempt
