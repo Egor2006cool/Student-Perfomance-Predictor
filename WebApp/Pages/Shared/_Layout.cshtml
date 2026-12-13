@@ -18,6 +18,7 @@
                 <a asp-page="/Index" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Index" ? "active" : "")"><span>⌂</span> Обзор</a>
                 <a asp-page="/Groups" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Groups" ? "active" : "")"><span>▤</span> Группы и студенты</a>
                 <a asp-page="/Periods" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Periods" ? "active" : "")"><span>◷</span> Учебные периоды</a>
+                <a asp-page="/AcademicHistory" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/AcademicHistory" ? "active" : "")"><span>↗</span> Академическая история</a>
                 <a asp-page="/Library" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Library" ? "active" : "")"><span>▣</span> Библиотека</a>
                 <a asp-page="/Journals" class="@((ViewContext.RouteData.Values["page"]?.ToString() == "/Journals" || ViewContext.RouteData.Values["page"]?.ToString() == "/Journal") ? "active" : "")"><span>▦</span> Журналы</a>
             </nav>
