@@ -13,6 +13,7 @@ public sealed class JournalModel : PageModel
     public JournalDetailHeader? Journal { get; private set; }
     public List<JournalStudentRow> Students { get; private set; } = new();
     public List<JournalStudentSummaryRow> StudentSummaries { get; private set; } = new();
+    public List<PreviousFinalGradeRow> PreviousFinalGrades { get; private set; } = new();
     public List<CategoryWeightRow> CategoryWeightsForView { get; private set; } = new();
     public List<LookupRow> Categories { get; private set; } = new();
     public List<TaskTemplateRow> Templates { get; private set; } = new();
@@ -144,6 +145,7 @@ public sealed class JournalModel : PageModel
 
             Students = _db.GetJournalStudents(id);
             StudentSummaries = _db.GetJournalStudentSummaries(id);
+            PreviousFinalGrades = _db.GetPreviousFinalGradesForJournal(id);
             CategoryWeightsForView = _db.GetJournalCategoryWeights(id);
             Categories = _db.GetJournalCategories(id);
             Templates = _db.GetJournalTemplates(id);
