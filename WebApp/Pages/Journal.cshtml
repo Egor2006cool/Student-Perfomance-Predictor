@@ -260,7 +260,7 @@ else if (journal is not null)
                         var attempts = Model.Attempts.TryGetValue(assignment.Id, out var savedAttempts)
                             ? savedAttempts
                             : new List<JournalAttemptRow>();
-                        <article class="assignment-card">
+                        <article class="assignment-card" data-scroll-anchor="assignment-@assignment.Id">
                             <div class="assignment-card-heading">
                                 <div>
                                     <span class="assignment-category">@assignment.CategoryName</span>
@@ -317,7 +317,7 @@ else if (journal is not null)
                                                 <p class="attempt-feedback">@savedAttempt.Feedback</p>
                                             }
                                             <div class="attempt-actions">
-                                                <form method="post" asp-page-handler="UpdateGrade" asp-route-id="@journal.Id" class="attempt-grade-form">
+                                                <form method="post" asp-page-handler="UpdateGrade" asp-route-id="@journal.Id" asp-route-studentId="@Model.StudentFilter" class="attempt-grade-form">
                                                     <input type="hidden" name="Grade.AttemptId" value="@savedAttempt.Id" />
                                                     <label>Оценка</label>
                                                     <input type="number" name="Grade.Value" min="0" max="10" step="1" value="@savedAttempt.Grade" required />
@@ -327,7 +327,7 @@ else if (journal is not null)
                                                 </form>
                                                 @if (savedAttempt.Grade.HasValue && !savedAttempt.IsSelected)
                                                 {
-                                                    <form method="post" asp-page-handler="SelectAttempt" asp-route-id="@journal.Id">
+                                                    <form method="post" asp-page-handler="SelectAttempt" asp-route-id="@journal.Id" asp-route-studentId="@Model.StudentFilter">
                                                         <input type="hidden" name="Selection.AssignedTaskId" value="@assignment.Id" />
                                                         <input type="hidden" name="Selection.AttemptId" value="@savedAttempt.Id" />
                                                         <button class="btn btn-small btn-primary" type="submit">Учитывать эту попытку</button>
@@ -346,7 +346,7 @@ else if (journal is not null)
 
                             <details class="attempt-add">
                                 <summary>＋ Добавить попытку</summary>
-                                <form method="post" asp-page-handler="AddAttempt" asp-route-id="@journal.Id" class="attempt-new-form">
+                                <form method="post" asp-page-handler="AddAttempt" asp-route-id="@journal.Id" asp-route-studentId="@Model.StudentFilter" class="attempt-new-form">
                                     <input type="hidden" name="Attempt.AssignedTaskId" value="@assignment.Id" />
                                     <div class="form-field">
                                         <label>Дата сдачи</label>
@@ -381,7 +381,7 @@ else if (journal is not null)
                 }
                 else
                 {
-                    <form method="post" asp-page-handler="SaveWeights" asp-route-id="@journal.Id" class="form-stack journal-weights-form">
+                    <form method="post" asp-page-handler="SaveWeights" asp-route-id="@journal.Id" asp-route-studentId="@Model.StudentFilter" class="form-stack journal-weights-form">
                         <p class="form-hint">
                             @(journal.IsIndependentSettings
                                 ? "Веса действуют только для этого журнала."
@@ -418,7 +418,7 @@ else if (journal is not null)
                 }
                 else
                 {
-                    <form method="post" asp-page-handler="AssignTask" asp-route-id="@journal.Id" class="form-stack">
+                    <form method="post" asp-page-handler="AssignTask" asp-route-id="@journal.Id" asp-route-studentId="@Model.StudentFilter" class="form-stack">
                         @if (Model.Templates.Count > 0)
                         {
                             <label for="template-picker">Шаблон из библиотеки (необязательно)</label>
