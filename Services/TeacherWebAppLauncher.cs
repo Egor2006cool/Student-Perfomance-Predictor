@@ -220,7 +220,23 @@ namespace StudentPerformancePredictor.Services
                 request.ReadWriteTimeout = 750;
 
                 using (var response = (HttpWebResponse)await request.GetResponseAsync())
-                    return response.StatusCode == HttpStatusCode.OK;
+                {
+                    if (response.StatusCode != HttpStatusCode.OK)
+                        return false;
+
+                    using (var responseStream = response.GetResponseStream())
+                    {
+                        if (responseStream == null)
+                            return false;
+
+                        using (var reader = new StreamReader(responseStream, Encoding.UTF8))
+                        {
+                            string body = await reader.ReadToEndAsync();
+                            return body.IndexOf("\"status\":\"ok\"", StringComparison.Ordinal) >= 0
+                                && body.IndexOf("\"application\":\"Student Performance Predictor\"", StringComparison.Ordinal) >= 0;
+                        }
+                    }
+                }
             }
             catch
             {
