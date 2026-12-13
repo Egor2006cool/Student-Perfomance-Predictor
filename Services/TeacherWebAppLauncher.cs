@@ -8,9 +8,8 @@ using System.Threading.Tasks;
 namespace StudentPerformancePredictor.Services
 {
     /// <summary>
-    /// Starts the separate .NET 10 teacher web cabinet from the .NET Framework WinForms shell.
-    /// The two applications communicate through the browser and the shared local SQLite file;
-    /// no incompatible .NET project reference is introduced.
+    /// Starts the packaged, self-contained .NET 10 teacher web application.
+    /// A dotnet-run fallback is retained for developers launching from the source tree.
     /// </summary>
     internal sealed class TeacherWebAppLauncher : IDisposable
     {
@@ -20,7 +19,7 @@ namespace StudentPerformancePredictor.Services
         private readonly StringBuilder _processOutput = new StringBuilder();
         private string _launchLogPath;
 
-        private void ResetLaunchLog(string webDirectory, string arguments)
+        private void ResetLaunchLog(string webDirectory, string command)
         {
             lock (_logSync)
             {
@@ -37,7 +36,7 @@ namespace StudentPerformancePredictor.Services
                         "=== Запуск преподавательского веб-кабинета ===" + Environment.NewLine +
                         "Дата: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
                         "Рабочая папка: " + webDirectory + Environment.NewLine +
-                        "Команда: dotnet " + arguments + Environment.NewLine +
+                        "Команда: " + command + Environment.NewLine +
                         "Адрес: " + WebUrl + Environment.NewLine +
                         "---------------------------------------------" + Environment.NewLine,
                         Encoding.UTF8);
@@ -66,7 +65,7 @@ namespace StudentPerformancePredictor.Services
                     }
                     catch
                     {
-                        // Keep the in-memory output even when the log file cannot be written.
+                        // Diagnostics remain available in memory if the log cannot be written.
                     }
                 }
             }
@@ -77,8 +76,8 @@ namespace StudentPerformancePredictor.Services
             lock (_logSync)
             {
                 string output = _processOutput.ToString().Trim();
-                if (output.Length > 2200)
-                    output = output.Substring(output.Length - 2200);
+                if (output.Length > 3000)
+                    output = output.Substring(output.Length - 3000);
 
                 string details = string.IsNullOrWhiteSpace(output)
                     ? "Процесс не вывел диагностический текст."
@@ -94,31 +93,39 @@ namespace StudentPerformancePredictor.Services
 
         public async Task<string> OpenAsync()
         {
-            if (await IsReadyAsync())
-            {
-                OpenBrowser();
-                return null;
-            }
-
-            string projectPath = FindWebProject();
-            if (string.IsNullOrEmpty(projectPath))
-            {
-                return "Не удалось найти WebApp\\StudentPerformance.Web.csproj. " +
-                       "Убедитесь, что папка WebApp находится рядом с основной программой в папке проекта.";
-            }
-
             try
             {
-                string webDirectory = Path.GetDirectoryName(projectPath);
-                string builtAssembly = Path.Combine(webDirectory, "bin", "Release", "net10.0", "StudentPerformance.Web.dll");
-                bool useExistingBuild = IsBuildOutputCurrent(webDirectory, builtAssembly);
+                if (await IsReadyAsync())
+                {
+                    OpenBrowser();
+                    return null;
+                }
+
+                StopOwnedProcess();
+
+                string publishedExecutable = FindPublishedWebExecutable();
+                bool usePublishedBuild = !string.IsNullOrEmpty(publishedExecutable);
+                string projectPath = usePublishedBuild ? null : FindWebProject();
+
+                if (!usePublishedBuild && string.IsNullOrEmpty(projectPath))
+                {
+                    return "Не найдена автономная папка WebApp\\StudentPerformance.Web.exe. " +
+                           "Запускайте программу из полной папки поставки, не отделяя главный EXE от папки WebApp.";
+                }
+
+                string webDirectory = usePublishedBuild
+                    ? Path.GetDirectoryName(publishedExecutable)
+                    : Path.GetDirectoryName(projectPath);
+
+                string command = usePublishedBuild
+                    ? "\"" + publishedExecutable + "\""
+                    : "dotnet run --no-launch-profile --configuration Release --project \"" + projectPath + "\"";
 
                 var startInfo = new ProcessStartInfo
                 {
-                    FileName = "dotnet",
-                    Arguments = useExistingBuild
-                        ? "\"" + builtAssembly + "\""
-                        : "run --no-launch-profile --configuration Release --project \"" + projectPath + "\"",
+                    FileName = usePublishedBuild ? publishedExecutable : "dotnet",
+                    Arguments = usePublishedBuild ? string.Empty :
+                        "run --no-launch-profile --configuration Release --project \"" + projectPath + "\"",
                     WorkingDirectory = webDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -129,7 +136,7 @@ namespace StudentPerformancePredictor.Services
                     StandardErrorEncoding = Encoding.UTF8
                 };
 
-                ResetLaunchLog(webDirectory, startInfo.Arguments);
+                ResetLaunchLog(webDirectory, command);
                 _ownedProcess = new Process { StartInfo = startInfo };
                 _ownedProcess.OutputDataReceived += (sender, args) =>
                     CaptureProcessOutput(args.Data, false);
@@ -137,13 +144,12 @@ namespace StudentPerformancePredictor.Services
                     CaptureProcessOutput(args.Data, true);
 
                 if (!_ownedProcess.Start())
-                    return "Не удалось запустить веб-кабинет. " + GetDiagnosticDetails();
+                    return "Windows не смог запустить веб-сервер. " + GetDiagnosticDetails();
 
                 _ownedProcess.BeginOutputReadLine();
                 _ownedProcess.BeginErrorReadLine();
 
-                // A first build can take longer. The UI displays a visible launch state while
-                // this asynchronous wait runs, so the main WinForms window remains responsive.
+                // Wait up to 45 seconds for Kestrel to become responsive.
                 for (int attempt = 0; attempt < 90; attempt++)
                 {
                     if (await IsReadyAsync())
@@ -158,7 +164,7 @@ namespace StudentPerformancePredictor.Services
                         int exitCode = _ownedProcess.ExitCode;
                         string details = GetDiagnosticDetails();
                         StopOwnedProcess();
-                        return "Веб-кабинет завершился во время запуска (код " + exitCode +
+                        return "Веб-сервер завершился во время запуска (код " + exitCode +
                                "). Причина:" + Environment.NewLine + details;
                     }
 
@@ -167,7 +173,7 @@ namespace StudentPerformancePredictor.Services
 
                 string timeoutDetails = GetDiagnosticDetails();
                 StopOwnedProcess();
-                return "Веб-кабинет не ответил за 45 секунд." +
+                return "Веб-сервер не ответил за 45 секунд." +
                        Environment.NewLine + timeoutDetails;
             }
             catch (Exception ex)
@@ -180,37 +186,13 @@ namespace StudentPerformancePredictor.Services
             }
         }
 
-        private static bool IsBuildOutputCurrent(string webDirectory, string assemblyPath)
+        private static string FindPublishedWebExecutable()
         {
-            if (!File.Exists(assemblyPath))
-                return false;
-
-            try
-            {
-                DateTime assemblyWriteTime = File.GetLastWriteTimeUtc(assemblyPath);
-                foreach (string file in Directory.EnumerateFiles(webDirectory, "*", SearchOption.AllDirectories))
-                {
-                    string relativePath = file.Substring(webDirectory.Length)
-                        .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                    string firstDirectory = relativePath.Split(
-                        new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
-                        StringSplitOptions.RemoveEmptyEntries)[0];
-
-                    if (string.Equals(firstDirectory, "bin", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(firstDirectory, "obj", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (File.GetLastWriteTimeUtc(file) > assemblyWriteTime)
-                        return false;
-                }
-
-                return true;
-            }
-            catch
-            {
-                // If timestamps cannot be checked safely, rebuild rather than risk stale code.
-                return false;
-            }
+            string candidate = Path.Combine(
+                AppDomain.CurrentDomain.BaseDirectory,
+                "WebApp",
+                "StudentPerformance.Web.exe");
+            return File.Exists(candidate) ? candidate : null;
         }
 
         private static string FindWebProject()
@@ -255,6 +237,11 @@ namespace StudentPerformancePredictor.Services
             });
         }
 
+        public void Stop()
+        {
+            StopOwnedProcess();
+        }
+
         private void StopOwnedProcess()
         {
             if (_ownedProcess == null)
@@ -272,16 +259,20 @@ namespace StudentPerformancePredictor.Services
                         CreateNoWindow = true,
                         WindowStyle = ProcessWindowStyle.Hidden
                     };
+
                     using (Process stop = Process.Start(stopInfo))
                     {
                         if (stop != null)
-                            stop.WaitForExit(3000);
+                            stop.WaitForExit(5000);
                     }
+
+                    if (!_ownedProcess.HasExited)
+                        _ownedProcess.WaitForExit(3000);
                 }
             }
             catch
             {
-                // Cleanup must not prevent the main ML application from closing.
+                // Cleanup must not prevent the launcher from exiting.
             }
             finally
             {
