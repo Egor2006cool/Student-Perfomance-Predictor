@@ -592,18 +592,50 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
 
     public void AddStudentToGroup(string fullName, int groupId, int periodId, bool reuseExisting)
     {
+        string normalizedName = (fullName ?? string.Empty).Trim();
+        if (normalizedName.Length is < 2 or > 150)
+            throw new InvalidOperationException("ФИО студента должно содержать от 2 до 150 символов.");
+
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        string? studentId = null;
 
+        using (var context = connection.CreateCommand())
+        {
+            context.Transaction = transaction;
+            context.CommandText = @"
+SELECT COUNT(*)
+FROM WorkspaceGroups g
+JOIN WorkspaceStudyPeriods p ON p.Id = @period
+WHERE g.Id = @group AND g.IsArchived = 0 AND p.IsClosed = 0;";
+            context.Parameters.AddWithValue("@group", groupId);
+            context.Parameters.AddWithValue("@period", periodId);
+            if (Convert.ToInt32(context.ExecuteScalar()) != 1)
+                throw new InvalidOperationException("Выбранная группа или учебный период недоступны для зачисления.");
+        }
+
+        string? studentId = null;
         if (reuseExisting)
         {
+            var matches = new List<string>();
             using var find = connection.CreateCommand();
             find.Transaction = transaction;
-            find.CommandText = "SELECT Id FROM WorkspaceStudents WHERE FullName = @name COLLATE NOCASE LIMIT 1;";
-            find.Parameters.AddWithValue("@name", fullName.Trim());
-            var value = find.ExecuteScalar();
-            if (value is not null && value != DBNull.Value) studentId = Convert.ToString(value);
+            find.CommandText = @"
+SELECT Id
+FROM WorkspaceStudents
+WHERE FullName = @name COLLATE NOCASE AND IsArchived = 0
+ORDER BY CreatedAt, Id
+LIMIT 2;";
+            find.Parameters.AddWithValue("@name", normalizedName);
+            using (var reader = find.ExecuteReader())
+            {
+                while (reader.Read())
+                    matches.Add(reader.GetString(0));
+            }
+
+            if (matches.Count > 1)
+                throw new InvalidOperationException("Найдено несколько активных карточек с таким ФИО. Чтобы не связать записи разных студентов, выберите карточку однозначно или создайте новую.");
+            if (matches.Count == 1)
+                studentId = matches[0];
         }
 
         if (string.IsNullOrWhiteSpace(studentId))
@@ -613,7 +645,7 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
             insert.Transaction = transaction;
             insert.CommandText = "INSERT INTO WorkspaceStudents(Id, FullName, CreatedAt) VALUES(@id, @name, @created);";
             insert.Parameters.AddWithValue("@id", studentId);
-            insert.Parameters.AddWithValue("@name", fullName.Trim());
+            insert.Parameters.AddWithValue("@name", normalizedName);
             insert.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             insert.ExecuteNonQuery();
         }
@@ -627,9 +659,46 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
 
         if (previousGroup is not null && previousGroup != DBNull.Value)
         {
-            var oldGroupId = Convert.ToInt32(previousGroup);
+            int oldGroupId = Convert.ToInt32(previousGroup);
             if (oldGroupId == groupId)
                 throw new InvalidOperationException("Этот студент уже состоит в выбранной группе за указанный учебный период.");
+
+            using (var existingHistory = connection.CreateCommand())
+            {
+                existingHistory.Transaction = transaction;
+                existingHistory.CommandText = @"
+SELECT
+    EXISTS (
+        SELECT 1
+        FROM WorkspaceAssignedTasks a
+        JOIN WorkspaceJournals j ON j.Id = a.JournalId
+        WHERE a.StudentId = @student
+          AND j.GroupId = @oldGroup
+          AND j.StudyPeriodId = @period
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM WorkspaceJournalSessions s
+        JOIN WorkspaceJournals j ON j.Id = s.JournalId
+        JOIN WorkspaceAttendanceRecords r ON r.SessionId = s.Id
+        WHERE r.StudentId = @student
+          AND j.GroupId = @oldGroup
+          AND j.StudyPeriodId = @period
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM WorkspaceForecastSnapshots f
+        JOIN WorkspaceJournals j ON j.Id = f.JournalId
+        WHERE f.StudentId = @student
+          AND j.GroupId = @oldGroup
+          AND j.StudyPeriodId = @period
+    );";
+                existingHistory.Parameters.AddWithValue("@student", studentId);
+                existingHistory.Parameters.AddWithValue("@oldGroup", oldGroupId);
+                existingHistory.Parameters.AddWithValue("@period", periodId);
+                if (Convert.ToInt32(existingHistory.ExecuteScalar()) == 1)
+                    throw new InvalidOperationException("Нельзя перенести студента: в прежней группе уже есть его задания, посещаемость или сохранённые прогнозы. Это защитит историю от потери связи с группой.");
+            }
 
             using var move = connection.CreateCommand();
             move.Transaction = transaction;
@@ -657,10 +726,18 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
 
     public void CreateAcademicYear(string name, DateTime start, DateTime end)
     {
+        string normalizedName = (name ?? string.Empty).Trim();
+        if (normalizedName.Length is < 1 or > 100)
+            throw new InvalidOperationException("Название учебного года должно содержать от 1 до 100 символов.");
+        if (start.Date > end.Date)
+            throw new InvalidOperationException("Дата окончания учебного года должна быть не раньше даты начала.");
+
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO WorkspaceAcademicYears(Name, StartDate, EndDate, CreatedAt) VALUES(@name, @start, @end, @created);";
-        command.Parameters.AddWithValue("@name", name.Trim());
+        command.CommandText = @"
+INSERT INTO WorkspaceAcademicYears(Name, StartDate, EndDate, CreatedAt)
+VALUES(@name, @start, @end, @created);";
+        command.Parameters.AddWithValue("@name", normalizedName);
         command.Parameters.AddWithValue("@start", start.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("@end", end.ToString("yyyy-MM-dd"));
         command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
@@ -669,15 +746,68 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
 
     public void CreateStudyPeriod(int yearId, string name, DateTime start, DateTime end)
     {
+        string normalizedName = (name ?? string.Empty).Trim();
+        if (normalizedName.Length is < 1 or > 100)
+            throw new InvalidOperationException("Название учебного периода должно содержать от 1 до 100 символов.");
+        if (start.Date > end.Date)
+            throw new InvalidOperationException("Дата окончания учебного периода должна быть не раньше даты начала.");
+
+        string startText = start.ToString("yyyy-MM-dd");
+        string endText = end.ToString("yyyy-MM-dd");
+
         using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO WorkspaceStudyPeriods(AcademicYearId, Name, StartDate, EndDate, CreatedAt) VALUES(@year, @name, @start, @end, @created);";
-        command.Parameters.AddWithValue("@year", yearId);
-        command.Parameters.AddWithValue("@name", name.Trim());
-        command.Parameters.AddWithValue("@start", start.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("@end", end.ToString("yyyy-MM-dd"));
-        command.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        command.ExecuteNonQuery();
+        using var transaction = connection.BeginTransaction();
+
+        string yearStart;
+        string yearEnd;
+        using (var year = connection.CreateCommand())
+        {
+            year.Transaction = transaction;
+            year.CommandText = "SELECT StartDate, EndDate FROM WorkspaceAcademicYears WHERE Id = @year;";
+            year.Parameters.AddWithValue("@year", yearId);
+            using var reader = year.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("Выбранный учебный год не найден.");
+            yearStart = reader.GetString(0);
+            yearEnd = reader.GetString(1);
+        }
+
+        if (string.CompareOrdinal(startText, yearStart) < 0
+            || string.CompareOrdinal(endText, yearEnd) > 0)
+            throw new InvalidOperationException("Даты учебного периода должны полностью находиться внутри выбранного учебного года.");
+
+        using (var overlap = connection.CreateCommand())
+        {
+            overlap.Transaction = transaction;
+            overlap.CommandText = @"
+SELECT Name
+FROM WorkspaceStudyPeriods
+WHERE AcademicYearId = @year
+  AND NOT (@end < StartDate OR @start > EndDate)
+LIMIT 1;";
+            overlap.Parameters.AddWithValue("@year", yearId);
+            overlap.Parameters.AddWithValue("@start", startText);
+            overlap.Parameters.AddWithValue("@end", endText);
+            var conflictingName = Convert.ToString(overlap.ExecuteScalar());
+            if (!string.IsNullOrWhiteSpace(conflictingName))
+                throw new InvalidOperationException($"Новый период пересекается с существующим периодом «{conflictingName}». Выберите даты без пересечения.");
+        }
+
+        using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = @"
+INSERT INTO WorkspaceStudyPeriods(AcademicYearId, Name, StartDate, EndDate, CreatedAt)
+VALUES(@year, @name, @start, @end, @created);";
+            insert.Parameters.AddWithValue("@year", yearId);
+            insert.Parameters.AddWithValue("@name", normalizedName);
+            insert.Parameters.AddWithValue("@start", startText);
+            insert.Parameters.AddWithValue("@end", endText);
+            insert.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            insert.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
     }
 
     public void CreateDiscipline(string name, string description)
@@ -1279,7 +1409,15 @@ ORDER BY a.AttemptNumber;";
             throw new InvalidOperationException("Важность задания должна быть от 1 до 100.");
         if (categoryId <= 0)
             throw new InvalidOperationException("Выберите категорию задания.");
-        if (studentIds is null || studentIds.Count == 0)
+        if (studentIds is null)
+            throw new InvalidOperationException("Выберите хотя бы одного студента.");
+
+        var normalizedStudentIds = studentIds
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (normalizedStudentIds.Count == 0)
             throw new InvalidOperationException("Выберите хотя бы одного студента.");
 
         using var connection = Open();
@@ -1288,16 +1426,32 @@ ORDER BY a.AttemptNumber;";
         int disciplineId;
         int groupId;
         int periodId;
+        string periodStart;
+        string periodEnd;
         using (var journalCommand = connection.CreateCommand())
         {
             journalCommand.Transaction = transaction;
-            journalCommand.CommandText = "SELECT DisciplineId, GroupId, StudyPeriodId FROM WorkspaceJournals WHERE Id = @journal AND IsArchived = 0;";
+            journalCommand.CommandText = @"
+SELECT j.DisciplineId, j.GroupId, j.StudyPeriodId, p.StartDate, p.EndDate
+FROM WorkspaceJournals j
+JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
+WHERE j.Id = @journal AND j.IsArchived = 0;";
             journalCommand.Parameters.AddWithValue("@journal", journalId);
             using var reader = journalCommand.ExecuteReader();
             if (!reader.Read()) throw new InvalidOperationException("Учебный журнал не найден или архивирован.");
             disciplineId = reader.GetInt32(0);
             groupId = reader.GetInt32(1);
             periodId = reader.GetInt32(2);
+            periodStart = reader.GetString(3);
+            periodEnd = reader.GetString(4);
+        }
+
+        if (dueDate.HasValue)
+        {
+            string dueDateText = dueDate.Value.ToString("yyyy-MM-dd");
+            if (string.CompareOrdinal(dueDateText, periodStart) < 0
+                || string.CompareOrdinal(dueDateText, periodEnd) > 0)
+                throw new InvalidOperationException("Срок сдачи задания должен находиться внутри учебного периода.");
         }
 
         using (var categoryCommand = connection.CreateCommand())
@@ -1343,13 +1497,16 @@ VALUES(@discipline, @category, @title, @description, @importance, @created);";
         }
 
         string batchId = Guid.NewGuid().ToString("D");
-        foreach (string studentId in studentIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.Ordinal))
+        foreach (string studentId in normalizedStudentIds)
         {
             using var membershipCheck = connection.CreateCommand();
             membershipCheck.Transaction = transaction;
             membershipCheck.CommandText = @"
-SELECT COUNT(*) FROM WorkspaceGroupMemberships
-WHERE StudentId = @student AND GroupId = @group AND StudyPeriodId = @period;";
+SELECT COUNT(*)
+FROM WorkspaceGroupMemberships m
+JOIN WorkspaceStudents s ON s.Id = m.StudentId AND s.IsArchived = 0
+JOIN WorkspaceGroups g ON g.Id = m.GroupId AND g.IsArchived = 0
+WHERE m.StudentId = @student AND m.GroupId = @group AND m.StudyPeriodId = @period;";
             membershipCheck.Parameters.AddWithValue("@student", studentId);
             membershipCheck.Parameters.AddWithValue("@group", groupId);
             membershipCheck.Parameters.AddWithValue("@period", periodId);
@@ -1386,15 +1543,30 @@ VALUES(@batch, @journal, @student, @template, @category, @title, @description, @
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
 
+        string periodStart;
+        string periodEnd;
         using (var taskCheck = connection.CreateCommand())
         {
             taskCheck.Transaction = transaction;
-            taskCheck.CommandText = "SELECT COUNT(*) FROM WorkspaceAssignedTasks WHERE Id = @task AND JournalId = @journal;";
+            taskCheck.CommandText = @"
+SELECT p.StartDate, p.EndDate
+FROM WorkspaceAssignedTasks a
+JOIN WorkspaceJournals j ON j.Id = a.JournalId
+JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
+WHERE a.Id = @task AND a.JournalId = @journal AND j.IsArchived = 0;";
             taskCheck.Parameters.AddWithValue("@task", assignedTaskId);
             taskCheck.Parameters.AddWithValue("@journal", journalId);
-            if (Convert.ToInt32(taskCheck.ExecuteScalar()) != 1)
-                throw new InvalidOperationException("Задание не найдено в выбранном журнале.");
+            using var reader = taskCheck.ExecuteReader();
+            if (!reader.Read())
+                throw new InvalidOperationException("Задание не найдено в выбранном журнале или журнал архивирован.");
+            periodStart = reader.GetString(0);
+            periodEnd = reader.GetString(1);
         }
+
+        string submittedDate = submittedAt.ToString("yyyy-MM-dd");
+        if (string.CompareOrdinal(submittedDate, periodStart) < 0
+            || string.CompareOrdinal(submittedDate, periodEnd) > 0)
+            throw new InvalidOperationException("Дата сдачи должна находиться внутри учебного периода.");
 
         int nextNumber;
         using (var number = connection.CreateCommand())
@@ -1413,7 +1585,7 @@ INSERT INTO WorkspaceTaskAttempts(AssignedTaskId, AttemptNumber, SubmittedAt, Gr
 VALUES(@assignment, @number, @submitted, @grade, @feedback, @created);";
             insert.Parameters.AddWithValue("@assignment", assignedTaskId);
             insert.Parameters.AddWithValue("@number", nextNumber);
-            insert.Parameters.AddWithValue("@submitted", submittedAt.ToString("yyyy-MM-dd"));
+            insert.Parameters.AddWithValue("@submitted", submittedDate);
             insert.Parameters.AddWithValue("@grade", grade.HasValue ? grade.Value : DBNull.Value);
             insert.Parameters.AddWithValue("@feedback", feedback ?? "");
             insert.Parameters.AddWithValue("@created", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
