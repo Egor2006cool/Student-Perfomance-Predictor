@@ -9,11 +9,13 @@ public sealed class JournalModel : PageModel
 {
     private readonly WorkspaceDb _db;
     private readonly IServiceProvider _services;
+    private readonly WorkspaceAuditService _audit;
 
-    public JournalModel(WorkspaceDb db, IServiceProvider services)
+    public JournalModel(WorkspaceDb db, IServiceProvider services, WorkspaceAuditService audit)
     {
         _db = db;
         _services = services;
+        _audit = audit;
     }
 
     public JournalDetailHeader? Journal { get; private set; }
@@ -63,6 +65,7 @@ public sealed class JournalModel : PageModel
             }).ToList();
 
             _db.SaveJournalCategoryWeights(id, values);
+            _audit.Record("journal.category_weights_saved", "journal", id.ToString(), "Сохранены веса категорий журнала.");
             TempData["JournalNotice"] = "Веса категорий сохранены.";
         }
         catch (Exception ex)
@@ -88,6 +91,7 @@ public sealed class JournalModel : PageModel
                 Assignment.StudentIds ?? new List<string>(),
                 Assignment.SaveToLibrary);
 
+            _audit.Record("journal.tasks_assigned", "journal", id.ToString(), "Назначено задание студентам.");
             TempData["JournalNotice"] = "Задание назначено выбранным студентам. Для каждого создан отдельный экземпляр со снимком условий.";
         }
         catch (Exception ex)
@@ -103,6 +107,7 @@ public sealed class JournalModel : PageModel
         try
         {
             _db.AddTaskAttempt(id, Attempt.AssignedTaskId, Attempt.SubmittedAt, Attempt.Grade, Attempt.Feedback);
+            _audit.Record("journal.attempt_added", "assigned_task", Attempt.AssignedTaskId.ToString(), "Добавлена попытка сдачи задания.");
             TempData["JournalNotice"] = "Попытка сохранена. Она появится в истории; для включения оценки в расчёт выберите её отдельно.";
         }
         catch (Exception ex)
@@ -121,6 +126,7 @@ public sealed class JournalModel : PageModel
                 throw new InvalidOperationException("Укажите целую оценку от 0 до 10.");
 
             _db.UpdateTaskAttemptGrade(id, Grade.AttemptId, Grade.Value.Value, Grade.Feedback);
+            _audit.Record("journal.attempt_graded", "attempt", Grade.AttemptId.ToString(), "Обновлены оценка и комментарий попытки.");
             TempData["JournalNotice"] = "Оценка и комментарий сохранены.";
         }
         catch (Exception ex)
@@ -136,6 +142,7 @@ public sealed class JournalModel : PageModel
         try
         {
             _db.SelectTaskAttempt(id, Selection.AssignedTaskId, Selection.AttemptId);
+            _audit.Record("journal.attempt_selected", "assigned_task", Selection.AssignedTaskId.ToString(), "Изменена учитываемая попытка задания.");
             TempData["JournalNotice"] = "Выбранная попытка теперь участвует в расчёте текущей успеваемости.";
         }
         catch (Exception ex)
