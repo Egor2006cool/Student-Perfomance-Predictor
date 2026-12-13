@@ -97,13 +97,26 @@ CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_User
             }
         }
 
-        if (!hasSecurityStamp)
+        // Keep the schema change and backfill atomic. If the process is interrupted,
+        // a later start must not leave existing accounts with an empty session stamp.
+        using (var migrationTransaction = connection.BeginTransaction())
         {
-            using var migration = connection.CreateCommand();
-            migration.CommandText = @"
-ALTER TABLE WorkspaceUsers ADD COLUMN SecurityStamp TEXT NOT NULL DEFAULT '';
-UPDATE WorkspaceUsers SET SecurityStamp = lower(hex(randomblob(16))) WHERE SecurityStamp = '';";
-            migration.ExecuteNonQuery();
+            if (!hasSecurityStamp)
+            {
+                using var addColumn = connection.CreateCommand();
+                addColumn.Transaction = migrationTransaction;
+                addColumn.CommandText = "ALTER TABLE WorkspaceUsers ADD COLUMN SecurityStamp TEXT NOT NULL DEFAULT '';";
+                addColumn.ExecuteNonQuery();
+            }
+
+            using var backfill = connection.CreateCommand();
+            backfill.Transaction = migrationTransaction;
+            backfill.CommandText = @"
+UPDATE WorkspaceUsers
+SET SecurityStamp = lower(hex(randomblob(16)))
+WHERE SecurityStamp IS NULL OR SecurityStamp = '';";
+            backfill.ExecuteNonQuery();
+            migrationTransaction.Commit();
         }
     }
 
