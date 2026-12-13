@@ -48,8 +48,13 @@
 
         if (!newContent || !currentContent) return false;
 
+        const previousScrollY = window.scrollY;
         const detailsState = preserveDetailsState(currentContent);
         currentContent.innerHTML = newContent.innerHTML;
+
+        // The document itself has not navigated; keep the exact viewport position
+        // after replacing the workspace markup.
+        window.scrollTo({ top: previousScrollY, left: 0, behavior: "auto" });
 
         const newTitle = parsedDocument.querySelector("title");
         if (newTitle) document.title = newTitle.textContent || document.title;
