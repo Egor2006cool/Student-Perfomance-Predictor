@@ -44,6 +44,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
       - name: Restore WinForms NuGet packages
-        run: nuget restore StudentPerformancePredictor.sln -PackagesDirectory ..\\packages
+        run: nuget restore StudentPerformancePredictor.sln -PackagesDirectory ..\packages
       - name: Build .NET Framework 4.8 application
         run: msbuild StudentPerformancePredictor.csproj /t:Build /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
