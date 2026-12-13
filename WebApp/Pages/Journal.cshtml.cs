@@ -52,7 +52,7 @@ public sealed class JournalModel : PageModel
         return LoadPage(id, studentId);
     }
 
-    public IActionResult OnPostSaveWeights(int id)
+    public IActionResult OnPostSaveWeights(int id, string? studentId)
     {
         try
         {
@@ -70,10 +70,10 @@ public sealed class JournalModel : PageModel
             TempData["JournalError"] = ex.Message;
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, studentId });
     }
 
-    public IActionResult OnPostAssignTask(int id)
+    public IActionResult OnPostAssignTask(int id, string? studentId)
     {
         try
         {
@@ -95,10 +95,10 @@ public sealed class JournalModel : PageModel
             TempData["JournalError"] = ex.Message;
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, studentId });
     }
 
-    public IActionResult OnPostAddAttempt(int id)
+    public IActionResult OnPostAddAttempt(int id, string? studentId)
     {
         try
         {
@@ -110,10 +110,10 @@ public sealed class JournalModel : PageModel
             TempData["JournalError"] = ex.Message;
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, studentId });
     }
 
-    public IActionResult OnPostUpdateGrade(int id)
+    public IActionResult OnPostUpdateGrade(int id, string? studentId)
     {
         try
         {
@@ -128,10 +128,10 @@ public sealed class JournalModel : PageModel
             TempData["JournalError"] = ex.Message;
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, studentId });
     }
 
-    public IActionResult OnPostSelectAttempt(int id)
+    public IActionResult OnPostSelectAttempt(int id, string? studentId)
     {
         try
         {
@@ -143,7 +143,7 @@ public sealed class JournalModel : PageModel
             TempData["JournalError"] = ex.Message;
         }
 
-        return RedirectToPage(new { id });
+        return RedirectToPage(new { id, studentId });
     }
 
 
