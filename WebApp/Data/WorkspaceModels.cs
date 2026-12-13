@@ -263,6 +263,7 @@ public sealed class JournalPredictionInputRow
     public float OnTimeCompletionRate { get; set; }
     public int CompletedTasks { get; set; }
     public int DueDateAssignments { get; set; }
+    public int CompletedDueDateAssignments { get; set; }
 
     public decimal? PreviousFinalGrade { get; set; }
     public string PreviousPeriodName { get; set; } = "";
@@ -275,7 +276,7 @@ public sealed class JournalPredictionInputRow
         HasCurrentAverage &&
         HasAttendanceData &&
         AssignedTasks > 0 &&
-        DueDateAssignments > 0;
+        CompletedDueDateAssignments > 0;
 
     public string PredictionBlockReason
     {
@@ -285,7 +286,7 @@ public sealed class JournalPredictionInputRow
             if (!HasCurrentAverage) missing.Add("нет оценённых заданий");
             if (!HasAttendanceData) missing.Add("нет отмеченной посещаемости");
             if (AssignedTasks == 0) missing.Add("нет назначенных заданий");
-            if (DueDateAssignments == 0) missing.Add("нет заданий со сроком сдачи");
+            if (CompletedDueDateAssignments == 0) missing.Add("нет сданных заданий со сроком сдачи");
             return missing.Count == 0 ? "" : string.Join(", ", missing);
         }
     }
