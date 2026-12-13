@@ -33,12 +33,15 @@ public sealed class LocalAuthenticationService
         return _store.CreateInitialAdministrator(userName.Trim(), CreatePasswordHash(password));
     }
 
-    public WorkspaceUserRecord CreateTeacher(string userName, string password)
+    public WorkspaceUserRecord CreateUser(string userName, string password, string role)
     {
         ValidateCredentials(userName, password);
+        if (role != "Administrator" && role != "Teacher")
+            throw new InvalidOperationException("Выбрана неизвестная роль пользователя.");
+
         try
         {
-            return _store.CreateTeacher(userName.Trim(), CreatePasswordHash(password));
+            return _store.CreateUser(userName.Trim(), CreatePasswordHash(password), role);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
         {
