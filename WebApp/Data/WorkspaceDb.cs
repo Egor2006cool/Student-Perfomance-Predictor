@@ -897,7 +897,7 @@ SELECT j.Id, j.DisciplineId, j.GroupId, j.StudyPeriodId,
        d.Name, g.Code, p.Name || ' · ' || y.Name,
        CASE WHEN j.SettingsMode = 1 THEN 'Независимые настройки' ELSE 'Общие настройки' END,
        j.SettingsMode,
-       COUNT(DISTINCT m.StudentId)
+       COUNT(DISTINCT s.Id)
 FROM WorkspaceJournals j
 JOIN WorkspaceDisciplines d ON d.Id = j.DisciplineId
 JOIN WorkspaceGroups g ON g.Id = j.GroupId
@@ -905,6 +905,7 @@ JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
 JOIN WorkspaceAcademicYears y ON y.Id = p.AcademicYearId
 LEFT JOIN WorkspaceGroupMemberships m
        ON m.GroupId = j.GroupId AND m.StudyPeriodId = j.StudyPeriodId
+LEFT JOIN WorkspaceStudents s ON s.Id = m.StudentId AND s.IsArchived = 0
 WHERE j.Id = @journal AND j.IsArchived = 0
 GROUP BY j.Id, j.DisciplineId, j.GroupId, j.StudyPeriodId,
          d.Name, g.Code, p.Name, y.Name, j.SettingsMode;";
