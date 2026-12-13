@@ -61,7 +61,7 @@
             window.scrollTo({
                 top: targetScroll,
                 left: 0,
-                behavior: "instant"
+                behavior: "auto"
             });
         };
 
