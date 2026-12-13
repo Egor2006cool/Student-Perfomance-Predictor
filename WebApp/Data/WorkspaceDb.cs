@@ -1169,6 +1169,7 @@ GROUP BY a.StudentId;";
                 .Where(x => !string.IsNullOrWhiteSpace(x.DueDate))
                 .ToList();
 
+            int completedDueDateCount = withDueDates.Count(x => x.SelectedGrade.HasValue);
             int onTimeCount = withDueDates.Count(x =>
                 x.SelectedGrade.HasValue &&
                 !string.IsNullOrWhiteSpace(x.SelectedSubmittedAt) &&
@@ -1196,8 +1197,9 @@ GROUP BY a.StudentId;";
                     ? (float)completedCount / assignedCount * 100f
                     : 0f,
                 DueDateAssignments = withDueDates.Count,
-                OnTimeCompletionRate = withDueDates.Count > 0
-                    ? (float)onTimeCount / withDueDates.Count * 100f
+                CompletedDueDateAssignments = completedDueDateCount,
+                OnTimeCompletionRate = completedDueDateCount > 0
+                    ? (float)onTimeCount / completedDueDateCount * 100f
                     : 0f,
                 PreviousFinalGrade = previous?.FinalGrade,
                 PreviousPeriodName = previous?.PeriodName ?? ""
