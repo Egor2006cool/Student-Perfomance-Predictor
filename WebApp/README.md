@@ -20,6 +20,14 @@
 
 Для разработки веб-части можно по-прежнему использовать `dotnet run --project WebApp/StudentPerformance.Web.csproj --configuration Release`. Это не требуется преподавателю в готовой поставке.
 
+Чтобы вручную подготовить локальный автономный пакет после сборки WinForms в конфигурации Release x64, выполните из корня репозитория:
+
+```powershell
+dotnet publish .\WebApp\StudentPerformance.Web.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output .\bin\x64\Release\WebApp
+```
+
+Команда публикации намеренно не запускается автоматически при каждой сборке WinForms в Visual Studio: публикация является отдельным шагом упаковки, а не частью обычной компиляции загрузчика.
+
 Адрес локального кабинета: http://127.0.0.1:5080
 
 В обычном сценарии кабинет запускается кнопкой **«Веб-кабинет»** в настольной программе. Веб-приложение привязано только к 127.0.0.1.
