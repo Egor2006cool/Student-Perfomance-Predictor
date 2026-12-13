@@ -27,13 +27,13 @@ public sealed class UsersModel : PageModel
 
     public void OnGet() => LoadUsers();
 
-    public IActionResult OnPostCreateTeacher()
+    public IActionResult OnPostCreateUser()
     {
         try
         {
             var user = _authentication.CreateUser(NewUserName, NewPassword, NewUserRole);
             _audit.Record("security.user_created", "user", user.Id.ToString(), user.Role == "Administrator" ? "Создана учётная запись администратора." : "Создана учётная запись преподавателя.");
-            TempData["UsersNotice"] = "Учётная запись преподавателя создана.";
+            TempData["UsersNotice"] = "Учётная запись создана.";
             return RedirectToPage();
         }
         catch (Exception ex)
