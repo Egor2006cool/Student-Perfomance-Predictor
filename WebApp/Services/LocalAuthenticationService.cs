@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 
 namespace StudentPerformance.Web.Services;
 
@@ -14,10 +15,15 @@ public sealed class LocalAuthenticationService
     private const int MaxFailures = 5;
 
     private readonly WorkspaceSecurityStore _store;
+    private readonly ILogger<LocalAuthenticationService> _logger;
     private readonly ConcurrentDictionary<string, LoginFailureState> _failures = new();
     private readonly string _dummyHash = CreatePasswordHash(Guid.NewGuid().ToString("N"));
 
-    public LocalAuthenticationService(WorkspaceSecurityStore store) => _store = store;
+    public LocalAuthenticationService(WorkspaceSecurityStore store, ILogger<LocalAuthenticationService> logger)
+    {
+        _store = store;
+        _logger = logger;
+    }
 
     public bool HasUsers => _store.HasUsers();
 
@@ -43,7 +49,10 @@ public sealed class LocalAuthenticationService
     public WorkspaceUserRecord? Authenticate(string userName, string password, string remoteIp, out bool lockedOut)
     {
         var normalized = (userName ?? "").Trim();
-        var key = (remoteIp ?? "") + "|" + normalized.ToUpperInvariant();
+        var safeUserName = normalized.Length > 32 ? normalized[..32] : normalized;
+        var validUserName = normalized.Length <= 32 &&
+            Regex.IsMatch(normalized, @"^[A-Za-zА-Яа-яЁё0-9._-]{3,32}$");
+        var key = (remoteIp ?? "") + "|" + safeUserName.ToUpperInvariant();
         var now = DateTimeOffset.UtcNow;
 
         if (_failures.TryGetValue(key, out var state) && state.LockedUntil > now)
@@ -52,13 +61,14 @@ public sealed class LocalAuthenticationService
             return null;
         }
 
-        var user = _store.FindUserByName(normalized);
-        var validHash = VerifyPassword(user?.PasswordHash ?? _dummyHash, password ?? "");
+        var user = validUserName ? _store.FindUserByName(normalized) : null;
+        var safePassword = (password ?? "").Length <= 256 ? (password ?? "") : "";
+        var validHash = VerifyPassword(user?.PasswordHash ?? _dummyHash, safePassword);
         if (user is not null && user.IsActive && validHash)
         {
             _failures.TryRemove(key, out _);
             _store.UpdateLastLogin(user.Id);
-            _store.AddAuditEntry(user.Id, user.UserName, user.Role, "auth.login_succeeded",
+            WriteAudit(user.Id, user.UserName, user.Role, "auth.login_succeeded",
                 "authentication", user.Id.ToString(), "Успешный вход в кабинет.", remoteIp);
             lockedOut = false;
             return user;
@@ -78,7 +88,7 @@ public sealed class LocalAuthenticationService
                     count >= MaxFailures ? now.Add(LockoutDuration) : DateTimeOffset.MinValue);
             });
 
-        _store.AddAuditEntry(user?.Id, normalized, user?.Role ?? "", "auth.login_failed",
+        WriteAudit(user?.Id, safeUserName, user?.Role ?? "", "auth.login_failed",
             "authentication", user?.Id.ToString(), "Неудачная попытка входа.", remoteIp);
         lockedOut = _failures.TryGetValue(key, out var current) && current.LockedUntil > now;
         return null;
@@ -86,7 +96,7 @@ public sealed class LocalAuthenticationService
 
     public void RecordLogout(int? userId, string userName, string role, string remoteIp)
     {
-        _store.AddAuditEntry(userId, userName, role, "auth.logout",
+        WriteAudit(userId, userName, role, "auth.logout",
             "authentication", userId?.ToString(), "Выход из кабинета.", remoteIp);
     }
 
@@ -99,7 +109,29 @@ public sealed class LocalAuthenticationService
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length < 12)
             throw new InvalidOperationException("Пароль должен содержать не менее 12 символов.");
+        if (password.Length > 256)
+            throw new InvalidOperationException("Пароль не должен превышать 256 символов.");
         _store.UpdatePassword(userId, CreatePasswordHash(password));
+    }
+
+    private void WriteAudit(
+        int? userId,
+        string userName,
+        string role,
+        string actionKey,
+        string entityType,
+        string? entityId,
+        string details,
+        string remoteIp)
+    {
+        try
+        {
+            _store.AddAuditEntry(userId, userName, role, actionKey, entityType, entityId, details, remoteIp);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to write authentication audit entry {ActionKey}.", actionKey);
+        }
     }
 
     private static void ValidateCredentials(string userName, string password)
