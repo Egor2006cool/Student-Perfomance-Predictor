@@ -1,0 +1,38 @@
+@page
+@model LoginModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Вход";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Вход — Student Performance Predictor</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="auth-page">
+    <main class="auth-card">
+        <div class="auth-brand"><span class="brand-mark">SP</span><div><strong>Student Performance</strong><small>Преподавательский кабинет</small></div></div>
+        <div class="eyebrow">ЛОКАЛЬНЫЙ ДОСТУП</div>
+        <h1>Вход в кабинет</h1>
+        <p class="auth-description">Введите логин и пароль учётной записи преподавателя.</p>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+        {
+            <div class="notice notice-warning auth-notice"><div class="notice-icon">!</div><div>@Model.ErrorMessage</div></div>
+        }
+
+        <form method="post" class="auth-form">
+            <label asp-for="UserName">Логин</label>
+            <input asp-for="UserName" autocomplete="username" maxlength="32" required autofocus />
+            <label asp-for="Password">Пароль</label>
+            <input asp-for="Password" type="password" autocomplete="current-password" required />
+            <label class="checkbox-row auth-remember"><input asp-for="RememberMe" /> Оставаться в системе до 8 часов</label>
+            <button type="submit" class="btn btn-primary">Войти</button>
+        </form>
+        <p class="auth-footer">Доступ разрешён только пользователям, созданным администратором.</p>
+    </main>
+</body>
+</html>
