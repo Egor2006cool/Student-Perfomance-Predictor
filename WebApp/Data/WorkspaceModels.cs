@@ -291,3 +291,71 @@ public sealed class JournalPredictionInputRow
         }
     }
 }
+
+
+public sealed class ForecastSnapshotWriteRow
+{
+    public string StudentId { get; set; } = "";
+    public float AttendanceRate { get; set; }
+    public decimal CurrentAverageGrade { get; set; }
+    public float AssignmentCompletionRate { get; set; }
+    public float OnTimeCompletionRate { get; set; }
+    public decimal? PreviousFinalGrade { get; set; }
+    public float ExpertFormulaPrediction { get; set; }
+    public float SdcaPrediction { get; set; }
+    public float FastForestPrediction { get; set; }
+}
+
+public sealed class ForecastSnapshotHistoryRow
+{
+    public int Id { get; set; }
+    public string SnapshotBatchId { get; set; } = "";
+    public string CreatedAt { get; set; } = "";
+    public int JournalId { get; set; }
+    public string StudentId { get; set; } = "";
+    public string StudentName { get; set; } = "";
+    public string DisciplineName { get; set; } = "";
+    public string GroupCode { get; set; } = "";
+    public string PeriodName { get; set; } = "";
+    public float AttendanceRate { get; set; }
+    public decimal CurrentAverageGrade { get; set; }
+    public float AssignmentCompletionRate { get; set; }
+    public float OnTimeCompletionRate { get; set; }
+    public decimal? PreviousFinalGrade { get; set; }
+    public float ExpertFormulaPrediction { get; set; }
+    public float SdcaPrediction { get; set; }
+    public float FastForestPrediction { get; set; }
+    public decimal? ActualFinalGrade { get; set; }
+}
+
+public sealed class LegacyForecastHistoryRow
+{
+    public int Id { get; set; }
+    public string StudentName { get; set; } = "";
+    public bool NameUnavailable { get; set; }
+    public string CreatedAt { get; set; } = "";
+    public int AlgorithmValue { get; set; }
+    public string AlgorithmName { get; set; } = "";
+    public decimal PredictedGrade { get; set; }
+    public decimal ModelR2 { get; set; }
+    public decimal ModelMAE { get; set; }
+    public decimal ModelRMSE { get; set; }
+    public decimal CurrentAverageGrade { get; set; }
+    public int TotalClasses { get; set; }
+    public decimal Absences { get; set; }
+    public decimal AssignmentCompletion { get; set; }
+    public decimal OnTimeCompletion { get; set; }
+    public decimal? PreviousGrade { get; set; }
+    public bool HasActualFinalGrade { get; set; }
+    public decimal? ActualFinalGrade { get; set; }
+    public string ActualFinalGradeRecordedAt { get; set; } = "";
+    public string Conclusion { get; set; } = "";
+}
+
+public sealed class ForecastEvaluationSummary
+{
+    public int SampleCount { get; set; }
+    public double? Mae { get; set; }
+    public double? Rmse { get; set; }
+    public double? R2 { get; set; }
+}
