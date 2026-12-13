@@ -254,8 +254,8 @@ CREATE TABLE IF NOT EXISTS WorkspaceStudentFinalGrades (
     FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
     FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT
 );
-CREATE INDEX IF NOT EXISTS IX_WorkspaceStudentFinalGrades_Lookup
-    ON WorkspaceStudentFinalGrades(StudentId, DisciplineId, StudyPeriodId);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceStudentFinalGrades_DisciplinePeriod
+    ON WorkspaceStudentFinalGrades(DisciplineId, StudyPeriodId, StudentId);
 ";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -1714,7 +1714,7 @@ WITH RankedHistory AS (
         g.SourceDetails,
         ROW_NUMBER() OVER (
             PARTITION BY g.StudentId
-            ORDER BY p.EndDate DESC, g.RecordedAt DESC, g.Id DESC
+            ORDER BY p.EndDate DESC, p.Id DESC, g.RecordedAt DESC, g.Id DESC
         ) AS RowNumber
     FROM WorkspaceJournals j
     JOIN WorkspaceStudyPeriods currentPeriod ON currentPeriod.Id = j.StudyPeriodId
