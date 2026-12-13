@@ -1,0 +1,11 @@
+@page
+@{
+    ViewData["Title"] = "Доступ запрещён";
+    ViewData["Section"] = "Управление доступом";
+}
+<section class="panel error-panel">
+    <div class="eyebrow">403 · FORBIDDEN</div>
+    <h1>Недостаточно прав</h1>
+    <p>У вашей учётной записи нет разрешения на просмотр этой страницы.</p>
+    <a class="btn btn-primary" asp-page="/Index">Вернуться в кабинет</a>
+</section>
