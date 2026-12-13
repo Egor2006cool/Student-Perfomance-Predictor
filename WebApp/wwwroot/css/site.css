@@ -188,3 +188,19 @@ h1,h2,h3,p{margin-top:0}h1{font-size:29px;letter-spacing:-.04em;margin:4px 0 7px
 .prediction-actions span{font-size:10px;color:var(--muted2);flex:1 1 260px}
 .prediction-footnote{padding:13px 18px 18px;font-size:10px;color:var(--muted2)}
 @media(max-width:850px){.forecast-filter-form{grid-template-columns:1fr}.forecast-metrics-grid,.forecast-legacy-metrics{grid-template-columns:1fr}}
+
+
+/* Per-student academic recommendations */
+.recommendation-row td{padding:0 12px 10px!important;background:#101b30}
+.student-recommendations{border:1px solid #293d5b;border-radius:9px;background:#121f34;padding:8px 11px}
+.student-recommendations summary{cursor:pointer;display:flex;align-items:center;gap:8px;color:#a9c5ff;font-size:10px;font-weight:750;list-style-position:inside}
+.student-recommendations summary span{font-size:9px;color:#95a9c8;background:#223753;border-radius:999px;padding:2px 6px}
+.recommendation-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:9px}
+.recommendation-item{border:1px solid #293d59;border-radius:8px;padding:9px 10px;background:#16253c}
+.recommendation-item.critical{border-color:#75404a;background:#2c202a}
+.recommendation-heading{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.recommendation-heading strong{font-size:10px;color:#e4edfc}
+.recommendation-heading span{font-size:9px;color:#a7bcdd}
+.recommendation-item.critical .recommendation-heading span{color:#ffb4bc}
+.recommendation-item p{font-size:10px;line-height:1.45;margin:5px 0 0}
+@media(max-width:850px){.recommendation-list{grid-template-columns:1fr}}
