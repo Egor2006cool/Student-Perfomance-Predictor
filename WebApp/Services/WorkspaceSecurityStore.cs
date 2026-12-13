@@ -287,12 +287,13 @@ ORDER BY CASE Role WHEN 'Administrator' THEN 0 ELSE 1 END, UserName;";
 INSERT INTO WorkspaceAuditLog
 (UserId, UserName, Role, ActionKey, EntityType, EntityId, Details, RemoteIp, CreatedAt)
 VALUES(@userId, @userName, @role, @action, @entityType, @entityId, @details, @remoteIp, @createdAt);";
-        command.Parameters.AddWithValue("@userId", userId.HasValue ? userId.Value : DBNull.Value);
+        command.Parameters.AddWithValue("@userId", userId.HasValue ? (object)userId.Value : DBNull.Value);
         command.Parameters.AddWithValue("@userName", Limit(userName, 100));
         command.Parameters.AddWithValue("@role", Limit(role, 40));
         command.Parameters.AddWithValue("@action", Limit(actionKey, 100));
         command.Parameters.AddWithValue("@entityType", Limit(entityType, 100));
-        command.Parameters.AddWithValue("@entityId", string.IsNullOrWhiteSpace(entityId) ? DBNull.Value : Limit(entityId, 100));
+        var safeEntityId = string.IsNullOrWhiteSpace(entityId) ? null : Limit(entityId, 100);
+        command.Parameters.AddWithValue("@entityId", safeEntityId is null ? DBNull.Value : safeEntityId);
         command.Parameters.AddWithValue("@details", Limit(details, 500));
         command.Parameters.AddWithValue("@remoteIp", Limit(remoteIp, 64));
         command.Parameters.AddWithValue("@createdAt", Now());
