@@ -12,7 +12,7 @@ public sealed class AttendanceModel : PageModel
 
     public JournalDetailHeader? Journal { get; private set; }
     public List<AttendanceSessionRow> Sessions { get; private set; } = new();
-    public List<AttendanceStudentRow> Students { get; private set; } = new();
+    public List<JournalStudentRow> Students { get; private set; } = new();
     public AttendanceSessionRow? SelectedSession { get; private set; }
     public List<AttendanceStudentRow> SelectedAttendance { get; private set; } = new();
     public string? LoadError { get; private set; }
