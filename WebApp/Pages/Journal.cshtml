@@ -190,7 +190,7 @@ else if (journal is not null)
                             <td>@(input.HasAttendanceData ? input.AttendanceRate.ToString("0.#") + "%" : "—")</td>
                             <td>@(input.CurrentAverageValue?.ToString("0.00") ?? "—")</td>
                             <td>@(input.AssignedTasks > 0 ? input.AssignmentCompletionRate.ToString("0.#") + "%" : "—")</td>
-                            <td>@(input.DueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>@(input.CompletedDueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
                             <td>
                                 @if (input.PreviousFinalGrade.HasValue)
                                 {
