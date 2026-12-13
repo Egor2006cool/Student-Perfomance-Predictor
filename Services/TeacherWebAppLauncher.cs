@@ -42,7 +42,7 @@ namespace StudentPerformancePredictor.Services
                     FileName = "dotnet",
                     Arguments = useExistingBuild
                         ? "\"" + builtAssembly + "\""
-                        : "run --no-launch-profile --no-restore --configuration Release --project \"" + projectPath + "\"",
+                        : "run --no-launch-profile --configuration Release --project \"" + projectPath + "\"",
                     WorkingDirectory = webDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
