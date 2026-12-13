@@ -159,3 +159,39 @@ public sealed class JournalAttemptRow
     public string Feedback { get; set; } = "";
     public bool IsSelected { get; set; }
 }
+
+
+public sealed class AttendanceSessionRow
+{
+    public int Id { get; set; }
+    public string SessionDate { get; set; } = "";
+    public string SessionType { get; set; } = "";
+    public string Topic { get; set; } = "";
+    public int TotalStudents { get; set; }
+    public int MarkedCount { get; set; }
+    public int PresentCount { get; set; }
+    public int AbsentCount { get; set; }
+    public int LateCount { get; set; }
+    public int ExcusedCount { get; set; }
+}
+
+public sealed class AttendanceStudentRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string StatusText => Status switch
+    {
+        "present" => "Присутствовал",
+        "absent" => "Отсутствовал",
+        "late" => "Опоздал",
+        "excused" => "Уважительная причина",
+        _ => "Не отмечено"
+    };
+}
+
+public sealed class AttendanceRecordUpdate
+{
+    public string StudentId { get; set; } = "";
+    public string Status { get; set; } = "";
+}
