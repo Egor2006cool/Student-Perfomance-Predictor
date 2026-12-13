@@ -22,6 +22,14 @@
                 <a asp-page="/Library" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Library" ? "active" : "")"><span>▣</span> Библиотека</a>
                 <a asp-page="/Journals" class="@((ViewContext.RouteData.Values["page"]?.ToString() == "/Journals" || ViewContext.RouteData.Values["page"]?.ToString() == "/Journal") ? "active" : "")"><span>▦</span> Журналы</a>
             </nav>
+            @if (User.IsInRole("Administrator"))
+            {
+                <div class="nav-caption security-nav-caption">АДМИНИСТРИРОВАНИЕ</div>
+                <nav class="main-nav">
+                    <a asp-page="/Users" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Users" ? "active" : "")"><span>♙</span> Пользователи</a>
+                    <a asp-page="/AuditLog" class="@(ViewContext.RouteData.Values["page"]?.ToString() == "/AuditLog" ? "active" : "")"><span>≡</span> Журнал действий</a>
+                </nav>
+            }
             <div class="sidebar-bottom">
                 <span class="local-indicator"></span>
                 <div><strong>Локальный режим</strong><small>Доступ только с этого компьютера</small></div>
@@ -30,12 +38,17 @@
         <main class="main-area">
             <header class="topbar">
                 <div><span class="eyebrow">STUDENT PERFORMANCE PREDICTOR</span><strong>@ViewData["Section"]</strong></div>
-                <span class="local-pill"><span></span> Локальное приложение</span>
+                <div class="topbar-user">
+                    <span class="user-identity"><strong>@User.Identity?.Name</strong><small>@(User.IsInRole("Administrator") ? "Администратор" : "Преподаватель")</small></span>
+                    <form method="post" asp-page="/Login" asp-page-handler="Logout">
+                        <button class="btn btn-small btn-secondary" type="submit">Выйти</button>
+                    </form>
+                </div>
             </header>
             <div class="page-content">
                 @RenderBody()
             </div>
-            <footer class="footer">Student Performance Predictor <span>·</span> Веб-кабинет преподавателя · Первая миграционная версия</footer>
+            <footer class="footer">Student Performance Predictor <span>·</span> Веб-кабинет преподавателя · Локальная защищённая сессия</footer>
         </main>
     </div>
     @await RenderSectionAsync("Scripts", required: false)
