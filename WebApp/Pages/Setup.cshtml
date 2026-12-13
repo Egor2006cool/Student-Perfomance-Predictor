@@ -1,0 +1,41 @@
+@page
+@model SetupModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Первоначальная настройка";
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Первоначальная настройка — Student Performance Predictor</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="auth-page">
+    <main class="auth-card">
+        <div class="auth-brand"><span class="brand-mark">SP</span><div><strong>Student Performance</strong><small>Преподавательский кабинет</small></div></div>
+        <div class="eyebrow">ПЕРВЫЙ ЗАПУСК</div>
+        <h1>Создание администратора</h1>
+        <p class="auth-description">Создайте главную учётную запись. Только администратор сможет добавлять других пользователей и просматривать журнал действий.</p>
+
+        @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage))
+        {
+            <div class="notice notice-warning auth-notice"><div class="notice-icon">!</div><div>@Model.ErrorMessage</div></div>
+        }
+
+        <form method="post" class="auth-form">
+            <label asp-for="UserName">Логин администратора</label>
+            <input asp-for="UserName" autocomplete="username" minlength="3" maxlength="32" required autofocus />
+            <small class="form-hint">От 3 до 32 символов: буквы, цифры, точка, дефис или подчёркивание.</small>
+            <label asp-for="Password">Пароль</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
+            <small class="form-hint">Не менее 12 символов.</small>
+            <label asp-for="ConfirmPassword">Повторите пароль</label>
+            <input asp-for="ConfirmPassword" type="password" autocomplete="new-password" minlength="12" required />
+            <button type="submit" class="btn btn-primary">Создать администратора</button>
+        </form>
+        <p class="auth-footer">Настройка доступна только до создания первой учётной записи.</p>
+    </main>
+</body>
+</html>
