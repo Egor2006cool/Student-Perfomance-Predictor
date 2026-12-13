@@ -46,4 +46,12 @@ jobs:
       - name: Restore WinForms NuGet packages
         run: nuget restore StudentPerformancePredictor.sln -PackagesDirectory ..\packages
       - name: Build .NET Framework 4.8 application
-        run: msbuild StudentPerformancePredictor.csproj /t:Build /p:Configuration=Release /p:Platform=AnyCPU /verbosity:minimal
+        shell: pwsh
+        run: |
+          $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
+          $vswherePath = Join-Path $programFilesX86 'Microsoft Visual Studio\\Installer\\vswhere.exe'
+          if (-not (Test-Path $vswherePath)) { throw "vswhere.exe was not found." }
+          $msbuildPath = & $vswherePath -latest -products '*' -find 'MSBuild\\Current\\Bin\\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuildPath) { throw "MSBuild.exe was not found in the Visual Studio installation." }
+          & $msbuildPath 'StudentPerformancePredictor.csproj' '/t:Build' '/p:Configuration=Release' '/p:Platform=AnyCPU' '/verbosity:minimal'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
