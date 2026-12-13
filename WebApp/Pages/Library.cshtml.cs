@@ -1,14 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class LibraryModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly WorkspaceAuditService _audit;
 
-    public LibraryModel(WorkspaceDb db) => _db = db;
+    public LibraryModel(WorkspaceDb db, WorkspaceAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public DashboardSummary Summary { get; private set; } = new();
     public List<DisciplineRow> Disciplines { get; private set; } = new();
@@ -44,6 +50,7 @@ public sealed class LibraryModel : PageModel
         {
             _db.CreateDiscipline(disciplineName, DisciplineDescription ?? string.Empty);
             var created = _db.GetDisciplines().FirstOrDefault(d => string.Equals(d.Name, disciplineName.Trim(), StringComparison.OrdinalIgnoreCase));
+            _audit.Record("discipline.created", "discipline", created?.Id.ToString(), "Создана дисциплина.");
             TempData["Success"] = "Дисциплина создана.";
             return RedirectToPage(new { disciplineId = created?.Id });
         }
@@ -64,6 +71,7 @@ public sealed class LibraryModel : PageModel
         try
         {
             _db.CreateCategory(DisciplineId, CategoryName ?? string.Empty);
+            _audit.Record("category.created", "discipline", DisciplineId.ToString(), "Создана категория оценивания.");
             TempData["Success"] = "Категория добавлена.";
             return RedirectToPage(new { disciplineId = DisciplineId });
         }
@@ -86,6 +94,7 @@ public sealed class LibraryModel : PageModel
         try
         {
             _db.CreateTaskTemplate(DisciplineId, CategoryId, TaskTitle ?? string.Empty, TaskDescription ?? string.Empty, Importance);
+            _audit.Record("task_template.created", "discipline", DisciplineId.ToString(), "Создан шаблон задания.");
             TempData["Success"] = "Шаблон задания создан.";
             return RedirectToPage(new { disciplineId = DisciplineId });
         }
@@ -124,6 +133,7 @@ public sealed class LibraryModel : PageModel
                 TaskDescription ?? string.Empty,
                 Importance);
 
+            _audit.Record("task_template.updated", "task_template", TemplateId.ToString(), "Изменён шаблон задания.");
             TempData["Success"] = "Изменения шаблона сохранены. Уже назначенные задания не изменены.";
             return RedirectToPage(new { disciplineId = DisciplineId });
         }
