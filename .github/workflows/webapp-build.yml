@@ -62,6 +62,9 @@ jobs:
           & $msbuildPath 'StudentPerformancePredictor.csproj' '/t:Build' '/p:Configuration=Release' '/p:Platform=x64' '/verbosity:minimal'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Publish WebApp as self-contained Windows x64
+        run: dotnet publish WebApp/StudentPerformance.Web.csproj --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output bin/x64/Release/WebApp
+
       - name: Verify and package the Windows application
         shell: pwsh
         run: |
