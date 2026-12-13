@@ -158,16 +158,25 @@ VALUES(@userName, @passwordHash, 'Administrator', 1, @createdAt);";
 
     public WorkspaceUserRecord CreateTeacher(string userName, string passwordHash)
     {
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = @"
+        int id;
+        using (var connection = Open())
+        {
+            using (var insert = connection.CreateCommand())
+            {
+                insert.CommandText = @"
 INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt)
-VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt);
-SELECT last_insert_rowid();";
-        command.Parameters.AddWithValue("@userName", userName.Trim());
-        command.Parameters.AddWithValue("@passwordHash", passwordHash);
-        command.Parameters.AddWithValue("@createdAt", Now());
-        int id = Convert.ToInt32(command.ExecuteScalar());
+VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt);";
+                insert.Parameters.AddWithValue("@userName", userName.Trim());
+                insert.Parameters.AddWithValue("@passwordHash", passwordHash);
+                insert.Parameters.AddWithValue("@createdAt", Now());
+                insert.ExecuteNonQuery();
+            }
+
+            using var identity = connection.CreateCommand();
+            identity.CommandText = "SELECT last_insert_rowid();";
+            id = Convert.ToInt32(identity.ExecuteScalar());
+        }
+
         return GetUserById(id) ?? throw new InvalidOperationException("Не удалось прочитать созданную учётную запись.");
     }
 
