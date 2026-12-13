@@ -20,25 +20,39 @@ public sealed class WorkspaceDb
         {
             var parsed = new SqliteConnectionStringBuilder(configured);
             _databasePath = parsed.DataSource;
-            parsed.Mode = SqliteOpenMode.ReadWrite;
+            parsed.Mode = SqliteOpenMode.ReadWriteCreate;
             parsed.ForeignKeys = true;
             parsed.DefaultTimeout = 10;
             _connectionString = parsed.ToString();
-            return;
+        }
+        else
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            _databasePath = Path.Combine(appData, "StudentPerformancePredictor", "students.db");
+
+            var builder = new SqliteConnectionStringBuilder
+            {
+                DataSource = _databasePath,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared,
+                ForeignKeys = true,
+                DefaultTimeout = 10
+            };
+            _connectionString = builder.ToString();
         }
 
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        _databasePath = Path.Combine(appData, "StudentPerformancePredictor", "students.db");
-
-        var builder = new SqliteConnectionStringBuilder
+        if (!string.IsNullOrWhiteSpace(_databasePath)
+            && _databasePath != ":memory:"
+            && !_databasePath.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            DataSource = _databasePath,
-            Mode = SqliteOpenMode.ReadWrite,
-            Cache = SqliteCacheMode.Shared,
-            ForeignKeys = true,
-            DefaultTimeout = 10
-        };
-        _connectionString = builder.ToString();
+            var directory = Path.GetDirectoryName(Path.GetFullPath(_databasePath));
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+        }
+
+        EnsureSchema();
     }
 
     private SqliteConnection Open()
@@ -51,6 +65,161 @@ public sealed class WorkspaceDb
         return connection;
     }
 
+    /// <summary>
+    /// Creates missing Workspace tables without deleting or resetting existing data.
+    /// </summary>
+    private void EnsureSchema()
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"
+
+CREATE TABLE IF NOT EXISTS WorkspaceGroups (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Code TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    Name TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS WorkspaceAcademicYears (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    StartDate TEXT NOT NULL,
+    EndDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS WorkspaceStudyPeriods (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    AcademicYearId INTEGER NOT NULL,
+    Name TEXT NOT NULL,
+    StartDate TEXT NOT NULL,
+    EndDate TEXT NOT NULL,
+    IsClosed INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY(AcademicYearId) REFERENCES WorkspaceAcademicYears(Id) ON DELETE RESTRICT,
+    UNIQUE(AcademicYearId, Name)
+);
+CREATE TABLE IF NOT EXISTS WorkspaceStudents (
+    Id TEXT PRIMARY KEY,
+    FullName TEXT NOT NULL COLLATE NOCASE,
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS WorkspaceGroupMemberships (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentId TEXT NOT NULL,
+    GroupId INTEGER NOT NULL,
+    StudyPeriodId INTEGER NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY(StudentId) REFERENCES WorkspaceStudents(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(GroupId) REFERENCES WorkspaceGroups(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT,
+    UNIQUE(StudentId, StudyPeriodId)
+);
+CREATE TABLE IF NOT EXISTS WorkspaceDisciplines (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    Name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    Description TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS WorkspaceCategories (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    DisciplineId INTEGER NOT NULL,
+    Name TEXT NOT NULL COLLATE NOCASE,
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    UNIQUE(DisciplineId, Name)
+);
+CREATE TABLE IF NOT EXISTS WorkspaceTaskTemplates (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    DisciplineId INTEGER NOT NULL,
+    CategoryId INTEGER NULL,
+    Title TEXT NOT NULL,
+    Description TEXT NOT NULL DEFAULT '',
+    DefaultImportance INTEGER NOT NULL DEFAULT 50,
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT,
+    CHECK(DefaultImportance BETWEEN 1 AND 100)
+);
+CREATE TABLE IF NOT EXISTS WorkspaceJournals (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    DisciplineId INTEGER NOT NULL,
+    GroupId INTEGER NOT NULL,
+    StudyPeriodId INTEGER NOT NULL,
+    SettingsMode INTEGER NOT NULL DEFAULT 0,
+    CreatedAt TEXT NOT NULL,
+    IsArchived INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(GroupId) REFERENCES WorkspaceGroups(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT,
+    UNIQUE(DisciplineId, GroupId, StudyPeriodId)
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceMemberships_GroupPeriod ON WorkspaceGroupMemberships(GroupId, StudyPeriodId);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceTaskTemplates_Discipline ON WorkspaceTaskTemplates(DisciplineId, CategoryId);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceJournals_Period ON WorkspaceJournals(StudyPeriodId);
+
+CREATE TABLE IF NOT EXISTS WorkspaceSharedCategoryWeights (
+    DisciplineId INTEGER NOT NULL,
+    StudyPeriodId INTEGER NOT NULL,
+    CategoryId INTEGER NOT NULL,
+    WeightPercent INTEGER NOT NULL CHECK(WeightPercent BETWEEN 0 AND 100),
+    UpdatedAt TEXT NOT NULL,
+    PRIMARY KEY(DisciplineId, StudyPeriodId, CategoryId),
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceJournalCategoryWeights (
+    JournalId INTEGER NOT NULL,
+    CategoryId INTEGER NOT NULL,
+    WeightPercent INTEGER NOT NULL CHECK(WeightPercent BETWEEN 0 AND 100),
+    UpdatedAt TEXT NOT NULL,
+    PRIMARY KEY(JournalId, CategoryId),
+    FOREIGN KEY(JournalId) REFERENCES WorkspaceJournals(Id) ON DELETE CASCADE,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceAssignedTasks (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    BatchId TEXT NOT NULL,
+    JournalId INTEGER NOT NULL,
+    StudentId TEXT NOT NULL,
+    TemplateId INTEGER NULL,
+    CategoryId INTEGER NOT NULL,
+    TitleSnapshot TEXT NOT NULL,
+    DescriptionSnapshot TEXT NOT NULL DEFAULT '',
+    Importance INTEGER NOT NULL CHECK(Importance BETWEEN 1 AND 100),
+    DueDate TEXT NULL,
+    CreatedAt TEXT NOT NULL,
+    SelectedAttemptId INTEGER NULL,
+    FOREIGN KEY(JournalId) REFERENCES WorkspaceJournals(Id) ON DELETE CASCADE,
+    FOREIGN KEY(StudentId) REFERENCES WorkspaceStudents(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(TemplateId) REFERENCES WorkspaceTaskTemplates(Id) ON DELETE SET NULL,
+    FOREIGN KEY(CategoryId) REFERENCES WorkspaceCategories(Id) ON DELETE RESTRICT
+);
+CREATE TABLE IF NOT EXISTS WorkspaceTaskAttempts (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    AssignedTaskId INTEGER NOT NULL,
+    AttemptNumber INTEGER NOT NULL,
+    SubmittedAt TEXT NOT NULL,
+    Grade INTEGER NULL CHECK(Grade IS NULL OR Grade BETWEEN 0 AND 10),
+    Feedback TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    UNIQUE(AssignedTaskId, AttemptNumber),
+    FOREIGN KEY(AssignedTaskId) REFERENCES WorkspaceAssignedTasks(Id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceAssignedTasks_JournalStudent ON WorkspaceAssignedTasks(JournalId, StudentId);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceTaskAttempts_Assignment ON WorkspaceTaskAttempts(AssignedTaskId, AttemptNumber);
+";
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
     public DatabaseStatus GetDatabaseStatus()
     {
         var status = new DatabaseStatus
@@ -61,7 +230,7 @@ public sealed class WorkspaceDb
 
         if (!status.Exists)
         {
-            status.Message = "Файл базы данных не найден. Запустите прежнюю настольную программу один раз, чтобы она создала учебную структуру.";
+            status.Message = "Файл базы данных не найден. Учебная структура будет создана автоматически при следующем запуске.";
             return status;
         }
 
@@ -79,10 +248,10 @@ WHERE type = 'table'
     'WorkspaceCategories', 'WorkspaceTaskTemplates', 'WorkspaceJournals'
   );";
             var found = Convert.ToInt32(command.ExecuteScalar());
-            status.Ready = found == 9;
+            status.Ready = found == 13;
             status.Message = status.Ready
                 ? "Подключена существующая учебная база данных."
-                : "Файл найден, но в нём отсутствует часть таблиц кабинета преподавателя. Схема не изменялась.";
+                : "В учебной базе отсутствует часть необходимых таблиц.";
         }
         catch (Exception ex)
         {
