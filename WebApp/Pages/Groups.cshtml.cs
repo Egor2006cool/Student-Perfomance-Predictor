@@ -1,14 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class GroupsModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly WorkspaceAuditService _audit;
 
-    public GroupsModel(WorkspaceDb db) => _db = db;
+    public GroupsModel(WorkspaceDb db, WorkspaceAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public DashboardSummary Summary { get; private set; } = new();
     public List<GroupRow> Groups { get; private set; } = new();
@@ -39,6 +45,7 @@ public sealed class GroupsModel : PageModel
         {
             _db.CreateGroup(NewGroupCode, NewGroupName);
             var createdGroupId = _db.GetGroups().OrderByDescending(x => x.Id).FirstOrDefault()?.Id;
+            _audit.Record("group.created", "group", createdGroupId?.ToString(), "Создана учебная группа.");
             TempData["Success"] = "Группа создана.";
             return RedirectToPage(new { groupId = createdGroupId });
         }
@@ -65,6 +72,7 @@ public sealed class GroupsModel : PageModel
         try
         {
             _db.AddStudentToGroup(StudentFullName, GroupId, StudyPeriodId, ReuseExisting);
+            _audit.Record("student.added_to_group", "group", GroupId.ToString(), "Студент добавлен в группу на учебный период.");
             TempData["Success"] = "Студент добавлен в группу на выбранный учебный период.";
             return RedirectToPage(new { groupId = GroupId });
         }
