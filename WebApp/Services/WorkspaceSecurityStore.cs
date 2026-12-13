@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS WorkspaceUsers (
     Role TEXT NOT NULL CHECK(Role IN ('Administrator', 'Teacher')),
     IsActive INTEGER NOT NULL DEFAULT 1 CHECK(IsActive IN (0, 1)),
     CreatedAt TEXT NOT NULL,
-    LastLoginAt TEXT NULL
+    LastLoginAt TEXT NULL,
+    SecurityStamp TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS WorkspaceAuditLog (
     Id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +84,27 @@ CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_User
     ON WorkspaceAuditLog(UserId, CreatedAt DESC);
 ";
         command.ExecuteNonQuery();
+
+        bool hasSecurityStamp = false;
+        using (var columns = connection.CreateCommand())
+        {
+            columns.CommandText = "PRAGMA table_info(WorkspaceUsers);";
+            using var reader = columns.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "SecurityStamp", StringComparison.OrdinalIgnoreCase))
+                    hasSecurityStamp = true;
+            }
+        }
+
+        if (!hasSecurityStamp)
+        {
+            using var migration = connection.CreateCommand();
+            migration.CommandText = @"
+ALTER TABLE WorkspaceUsers ADD COLUMN SecurityStamp TEXT NOT NULL DEFAULT '';
+UPDATE WorkspaceUsers SET SecurityStamp = lower(hex(randomblob(16))) WHERE SecurityStamp = '';";
+            migration.ExecuteNonQuery();
+        }
     }
 
     public bool HasUsers()
@@ -98,7 +120,7 @@ CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_User
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = @"
-SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, '')
+SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, ''), SecurityStamp
 FROM WorkspaceUsers
 WHERE UserName = @userName COLLATE NOCASE
 LIMIT 1;";
@@ -136,11 +158,12 @@ FROM WorkspaceUsers WHERE Id = @id LIMIT 1;";
         {
             insert.Transaction = transaction;
             insert.CommandText = @"
-INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt)
-VALUES(@userName, @passwordHash, 'Administrator', 1, @createdAt);";
+INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt, SecurityStamp)
+VALUES(@userName, @passwordHash, 'Administrator', 1, @createdAt, @stamp);";
             insert.Parameters.AddWithValue("@userName", userName.Trim());
             insert.Parameters.AddWithValue("@passwordHash", passwordHash);
             insert.Parameters.AddWithValue("@createdAt", Now());
+            insert.Parameters.AddWithValue("@stamp", Guid.NewGuid().ToString("N"));
             insert.ExecuteNonQuery();
         }
 
@@ -164,11 +187,12 @@ VALUES(@userName, @passwordHash, 'Administrator', 1, @createdAt);";
             using (var insert = connection.CreateCommand())
             {
                 insert.CommandText = @"
-INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt)
-VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt);";
+INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt, SecurityStamp)
+VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt, @stamp);";
                 insert.Parameters.AddWithValue("@userName", userName.Trim());
                 insert.Parameters.AddWithValue("@passwordHash", passwordHash);
                 insert.Parameters.AddWithValue("@createdAt", Now());
+                insert.Parameters.AddWithValue("@stamp", Guid.NewGuid().ToString("N"));
                 insert.ExecuteNonQuery();
             }
 
@@ -190,17 +214,18 @@ VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt);";
         command.ExecuteNonQuery();
     }
 
-    public bool IsUserActive(int userId, string role)
+    public bool IsUserActive(int userId, string role, string securityStamp)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = @"
 SELECT EXISTS(
     SELECT 1 FROM WorkspaceUsers
-    WHERE Id = @id AND IsActive = 1 AND Role = @role
+    WHERE Id = @id AND IsActive = 1 AND Role = @role AND SecurityStamp = @stamp
 );";
         command.Parameters.AddWithValue("@id", userId);
         command.Parameters.AddWithValue("@role", role);
+        command.Parameters.AddWithValue("@stamp", securityStamp);
         return Convert.ToInt32(command.ExecuteScalar()) == 1;
     }
 
@@ -208,8 +233,9 @@ SELECT EXISTS(
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE WorkspaceUsers SET PasswordHash = @hash WHERE Id = @id;";
+        command.CommandText = "UPDATE WorkspaceUsers SET PasswordHash = @hash, SecurityStamp = @stamp WHERE Id = @id;";
         command.Parameters.AddWithValue("@hash", passwordHash);
+        command.Parameters.AddWithValue("@stamp", Guid.NewGuid().ToString("N"));
         command.Parameters.AddWithValue("@id", userId);
         if (command.ExecuteNonQuery() != 1)
             throw new InvalidOperationException("Учётная запись не найдена.");
@@ -246,8 +272,9 @@ SELECT EXISTS(
         using (var update = connection.CreateCommand())
         {
             update.Transaction = transaction;
-            update.CommandText = "UPDATE WorkspaceUsers SET IsActive = @active WHERE Id = @id;";
+            update.CommandText = "UPDATE WorkspaceUsers SET IsActive = @active, SecurityStamp = @stamp WHERE Id = @id;";
             update.Parameters.AddWithValue("@active", isActive ? 1 : 0);
+            update.Parameters.AddWithValue("@stamp", Guid.NewGuid().ToString("N"));
             update.Parameters.AddWithValue("@id", userId);
             update.ExecuteNonQuery();
         }
@@ -349,7 +376,8 @@ LIMIT @limit;";
         Role = reader.GetString(3),
         IsActive = reader.GetInt32(4) == 1,
         CreatedAt = reader.GetString(5),
-        LastLoginAt = reader.GetString(6)
+        LastLoginAt = reader.GetString(6),
+        SecurityStamp = reader.GetString(7)
     };
 
     private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
@@ -369,6 +397,7 @@ public sealed class WorkspaceUserRecord
     public bool IsActive { get; set; }
     public string CreatedAt { get; set; } = "";
     public string LastLoginAt { get; set; } = "";
+    public string SecurityStamp { get; set; } = "";
 }
 
 public sealed class WorkspaceUserSummary
