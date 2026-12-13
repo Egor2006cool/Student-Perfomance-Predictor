@@ -50,10 +50,10 @@ namespace StudentPerformancePredictor
             Application.Idle += OnApplicationIdle;
         }
 
-        private void OnApplicationIdle(object sender, EventArgs e)
+        private async void OnApplicationIdle(object sender, EventArgs e)
         {
             Application.Idle -= OnApplicationIdle;
-            StartOrOpenAsync(false);
+            await StartOrOpenAsync(false);
         }
 
         private async Task StartOrOpenAsync(bool restart)
