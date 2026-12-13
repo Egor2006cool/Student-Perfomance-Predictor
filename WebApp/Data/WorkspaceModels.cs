@@ -359,3 +359,12 @@ public sealed class ForecastEvaluationSummary
     public double? Rmse { get; set; }
     public double? R2 { get; set; }
 }
+
+
+public sealed class AcademicRecommendationRow
+{
+    public string Title { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string Priority { get; set; } = "Совет";
+    public bool IsCritical { get; set; }
+}
