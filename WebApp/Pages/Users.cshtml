@@ -42,7 +42,7 @@
                         <td><span class="status-tag @(user.IsActive ? "green" : "muted")">@(user.IsActive ? "Активна" : "Отключена")</span></td>
                         <td>@(string.IsNullOrWhiteSpace(user.LastLoginAt) ? "Ещё не входил" : user.LastLoginAt)</td>
                         <td class="user-actions">
-                            @if (user.Id != 1 || user.Role != "Administrator")
+                            @if (user.Id.ToString() != User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value)
                             {
                                 <form method="post" asp-page-handler="ToggleActive">
                                     <input type="hidden" name="TargetUserId" value="@user.Id" />
