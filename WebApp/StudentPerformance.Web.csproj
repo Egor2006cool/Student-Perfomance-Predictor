@@ -11,8 +11,5 @@
     <PackageReference Include="Microsoft.ML" Version="5.0.0" />
     <PackageReference Include="Microsoft.ML.FastTree" Version="5.0.0" />
   </ItemGroup>
-  <ItemGroup>
-    <Compile Include="$(MSBuildThisFileDirectory)..\Models\AcademicObservation.cs" Link="Shared\AcademicObservation.cs" />
-    <Compile Include="$(MSBuildThisFileDirectory)..\Services\SyntheticAcademicDataGenerator.cs" Link="Shared\SyntheticAcademicDataGenerator.cs" />
-  </ItemGroup>
+
 </Project>
