@@ -232,6 +232,13 @@ else if (journal is not null)
                                             }
                                         </div>
                                     </details>
+                                    @if (prediction is not null)
+                                    {
+                                        <div class="recommendation-actions">
+                                            <a class="btn btn-small btn-secondary" asp-page-handler="ExportStudentExcel" asp-route-id="@Model.Journal!.Id" asp-route-studentId="@input.StudentId">Скачать Excel</a>
+                                            <a class="btn btn-small btn-secondary" asp-page-handler="ExportStudentPdf" asp-route-id="@Model.Journal!.Id" asp-route-studentId="@input.StudentId">Скачать PDF</a>
+                                        </div>
+                                    }
                                 </td>
                             </tr>
                         }
