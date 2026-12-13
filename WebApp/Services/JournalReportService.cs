@@ -188,9 +188,9 @@ public sealed class JournalReportService
             new XRect(x, y, width, 25), XStringFormats.TopLeft);
         y += 34;
         DrawWrapped("Студент: " + input.FullName, headingFont, XBrushes.Black);
-        DrawWrapped("Дисциплина: " + journal.DisciplineName + " · Группа: " + journal.GroupCode);
-        DrawWrapped("Учебный период: " + journal.PeriodName);
-        DrawWrapped("Дата формирования: " + DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture));
+        DrawWrapped("Дисциплина: " + journal.DisciplineName + " · Группа: " + journal.GroupCode, normalFont, XBrushes.Black);
+        DrawWrapped("Учебный период: " + journal.PeriodName, normalFont, XBrushes.Black);
+        DrawWrapped("Дата формирования: " + DateTime.Now.ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture), normalFont, XBrushes.Black);
         y += 8;
 
         DrawSection("Исходные академические показатели", headingFont, EnsureSpace, graphics, x, width, ref y);
