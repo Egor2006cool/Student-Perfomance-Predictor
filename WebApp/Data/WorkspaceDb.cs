@@ -1019,7 +1019,7 @@ ORDER BY c.Name, t.Title;";
 SELECT a.Id, a.StudentId, s.FullName, a.CategoryId, c.Name, a.TitleSnapshot,
        a.Importance, IFNULL(a.DueDate, ''), selected.Grade,
        (SELECT COUNT(*) FROM WorkspaceTaskAttempts allAttempts WHERE allAttempts.AssignedTaskId = a.Id),
-       IFNULL(selected.AttemptNumber, 0)
+       IFNULL(selected.AttemptNumber, 0), IFNULL(selected.SubmittedAt, '')
 FROM WorkspaceAssignedTasks a
 JOIN WorkspaceStudents s ON s.Id = a.StudentId
 JOIN WorkspaceCategories c ON c.Id = a.CategoryId
@@ -1045,7 +1045,8 @@ ORDER BY s.FullName, c.Name, a.CreatedAt, a.TitleSnapshot;";
                 DueDate = reader.GetString(7),
                 SelectedGrade = reader.IsDBNull(8) ? null : reader.GetInt32(8),
                 AttemptCount = reader.GetInt32(9),
-                SelectedAttemptNumber = reader.GetInt32(10)
+                SelectedAttemptNumber = reader.GetInt32(10),
+                SelectedSubmittedAt = reader.GetString(11)
             });
         }
         return rows;
@@ -1102,9 +1103,104 @@ ORDER BY s.FullName, c.Name, a.CreatedAt, a.TitleSnapshot;";
                 StudentId = student.StudentId,
                 FullName = student.FullName,
                 CurrentAverageText = average,
+                CurrentAverageValue = availableCategoryWeight > 0 ? weightedTotal / availableCategoryWeight : (decimal?)null,
                 GradedTasks = graded,
                 AssignedTasks = studentTasks.Count,
                 CoveragePercent = availableCategoryWeight
+            });
+        }
+
+        return result;
+    }
+
+
+    public List<JournalPredictionInputRow> GetJournalPredictionInputs(int journalId)
+    {
+        var students = GetJournalStudents(journalId);
+        var summaries = GetJournalStudentSummaries(journalId)
+            .ToDictionary(x => x.StudentId, StringComparer.Ordinal);
+        var assignments = GetJournalAssignments(journalId)
+            .GroupBy(x => x.StudentId)
+            .ToDictionary(x => x.Key, x => x.ToList(), StringComparer.Ordinal);
+        var previousGrades = GetPreviousFinalGradesForJournal(journalId)
+            .ToDictionary(x => x.StudentId, StringComparer.Ordinal);
+
+        // Only completed and marked sessions up to the current date are used.
+        // Excused absences are excluded from the attendance denominator.
+        var attendance = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        using (var connection = Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = @"
+SELECT a.StudentId,
+       SUM(CASE WHEN a.Status IN ('present', 'absent', 'late') THEN 1 ELSE 0 END) AS EligibleSessions,
+       SUM(CASE WHEN a.Status IN ('present', 'late') THEN 1 ELSE 0 END) AS AttendedSessions
+FROM WorkspaceJournalSessions session
+JOIN WorkspaceAttendanceRecords a ON a.SessionId = session.Id
+WHERE session.JournalId = @journal
+  AND session.SessionDate <= @today
+GROUP BY a.StudentId;";
+            command.Parameters.AddWithValue("@journal", journalId);
+            command.Parameters.AddWithValue("@today", DateTime.Today.ToString("yyyy-MM-dd"));
+
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                attendance[reader.GetString(0)] = new[]
+                {
+                    reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
+                    reader.IsDBNull(2) ? 0 : reader.GetInt32(2)
+                };
+            }
+        }
+
+        var result = new List<JournalPredictionInputRow>(students.Count);
+        foreach (var student in students)
+        {
+            summaries.TryGetValue(student.StudentId, out var summary);
+            assignments.TryGetValue(student.StudentId, out var studentAssignments);
+            previousGrades.TryGetValue(student.StudentId, out var previous);
+            attendance.TryGetValue(student.StudentId, out var attendanceCounts);
+
+            studentAssignments ??= new List<JournalAssignmentRow>();
+            int assignedCount = studentAssignments.Count;
+            int completedCount = studentAssignments.Count(x => x.SelectedGrade.HasValue);
+            var withDueDates = studentAssignments
+                .Where(x => !string.IsNullOrWhiteSpace(x.DueDate))
+                .ToList();
+
+            int onTimeCount = withDueDates.Count(x =>
+                x.SelectedGrade.HasValue &&
+                !string.IsNullOrWhiteSpace(x.SelectedSubmittedAt) &&
+                x.SelectedSubmittedAt.Length >= 10 &&
+                string.CompareOrdinal(x.SelectedSubmittedAt.Substring(0, 10), x.DueDate) <= 0);
+
+            int eligibleSessions = attendanceCounts == null ? 0 : attendanceCounts[0];
+            int attendedSessions = attendanceCounts == null ? 0 : attendanceCounts[1];
+
+            result.Add(new JournalPredictionInputRow
+            {
+                StudentId = student.StudentId,
+                FullName = student.FullName,
+                CurrentAverageValue = summary?.CurrentAverageValue,
+                CoveragePercent = summary?.CoveragePercent ?? 0m,
+                GradedTasks = summary?.GradedTasks ?? 0,
+                AssignedTasks = assignedCount,
+                AttendanceSessions = eligibleSessions,
+                AttendedSessions = attendedSessions,
+                AttendanceRate = eligibleSessions > 0
+                    ? (float)attendedSessions / eligibleSessions * 100f
+                    : 0f,
+                CompletedTasks = completedCount,
+                AssignmentCompletionRate = assignedCount > 0
+                    ? (float)completedCount / assignedCount * 100f
+                    : 0f,
+                DueDateAssignments = withDueDates.Count,
+                OnTimeCompletionRate = withDueDates.Count > 0
+                    ? (float)onTimeCount / withDueDates.Count * 100f
+                    : 0f,
+                PreviousFinalGrade = previous?.FinalGrade,
+                PreviousPeriodName = previous?.PeriodName ?? ""
             });
         }
 
