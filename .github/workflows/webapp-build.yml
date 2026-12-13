@@ -45,6 +45,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - name: Set up .NET 10 SDK for the bundled web application
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
       - name: Restore WinForms NuGet packages
         run: nuget restore StudentPerformancePredictor.sln -PackagesDirectory ..\packages
       - name: Build .NET Framework 4.8 application
@@ -57,3 +61,23 @@ jobs:
           if (-not $msbuildPath) { throw "MSBuild.exe was not found in the Visual Studio installation." }
           & $msbuildPath 'StudentPerformancePredictor.csproj' '/t:Build' '/p:Configuration=Release' '/p:Platform=x64' '/verbosity:minimal'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify and package the Windows application
+        shell: pwsh
+        run: |
+          $buildDirectory = Join-Path $PWD 'bin\x64\Release'
+          $webExecutable = Join-Path $buildDirectory 'WebApp\StudentPerformance.Web.exe'
+          if (-not (Test-Path $webExecutable)) {
+            throw "The self-contained web application was not published to $webExecutable"
+          }
+          $zipPath = Join-Path $env:RUNNER_TEMP 'StudentPerformancePredictor-Windows-x64.zip'
+          Compress-Archive -Path (Join-Path $buildDirectory '*') -DestinationPath $zipPath -Force
+          Write-Host "Created package: $zipPath"
+
+      - name: Upload Windows application package
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudentPerformancePredictor-Windows-x64
+          path: ${{ runner.temp }}/StudentPerformancePredictor-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
