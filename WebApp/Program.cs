@@ -34,7 +34,7 @@ builder.Services
         options.LoginPath = "/Login";
         options.AccessDeniedPath = "/AccessDenied";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
-        options.SlidingExpiration = true;
+        options.SlidingExpiration = false;
         options.EventsType = typeof(WorkspaceCookieEvents);
     });
 
