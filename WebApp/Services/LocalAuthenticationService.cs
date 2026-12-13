@@ -90,7 +90,8 @@ public sealed class LocalAuthenticationService
             "authentication", userId?.ToString(), "Выход из кабинета.", remoteIp);
     }
 
-    public bool IsUserActive(int userId, string role) => _store.IsUserActive(userId, role);
+    public bool IsUserActive(int userId, string role, string securityStamp) =>
+        _store.IsUserActive(userId, role, securityStamp);
     public List<WorkspaceUserSummary> GetUsers() => _store.GetUsers();
     public void ChangeUserActive(int userId, bool isActive, int actorUserId) => _store.SetUserActive(userId, isActive, actorUserId);
 
