@@ -589,6 +589,25 @@ namespace StudentPerformancePredictor
                 BackColor = Color.Transparent
             });
             pg.Controls.Add(note);
+            var scenario = MakeCard(new Point(20, 740), new Size(940, 145));
+            scenario.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            scenario.Controls.Add(MakeSectionLabel("Сценарный анализ «что если»", 18, 12));
+            scenario.Controls.Add(new Label
+            {
+                Text = "Исследуйте чувствительность трёх алгоритмов к изменению посещаемости, текущей оценки, выполнения заданий и предыдущего результата. Используется контрольный пример, а не реальные данные учащегося.",
+                Location = new Point(18, 42),
+                Size = new Size(650, 74),
+                AutoSize = false,
+                Font = new Font("Segoe UI", 9.3f),
+                ForeColor = TextPrimary,
+                BackColor = Color.Transparent
+            });
+            var openScenario = MakeAccentButton("Открыть сценарный анализ", 690, 76, 230, 38, Color.FromArgb(95, 105, 190));
+            openScenario.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            openScenario.Click += BtnOpenResearchScenario_Click;
+            scenario.Controls.Add(openScenario);
+            pg.Controls.Add(scenario);
+
             return pg;
         }
 
@@ -2422,6 +2441,52 @@ namespace StudentPerformancePredictor
         {
             using (var form = new AcademicModelMonitoringForm(_dbService))
                 form.ShowDialog(this);
+        }
+
+        private StudentInput CreateResearchBaseline()
+        {
+            return new StudentInput
+            {
+                StudentName = "Контрольный пример",
+                TotalClasses = 20,
+                Absences = 2,
+                CurrentAverageGrade = 7.5f,
+                AssignmentCompletion = 80f,
+                OnTimeCompletion = 75f,
+                HasPreviousFinalGrade = true,
+                PreviousGrade = 7.0f,
+                SelectedAlgorithm = PredictionAlgorithm.SDCA,
+                Settings = new FieldSettings
+                {
+                    UsePreviousGrade = true,
+                    UseAssignmentCompletion = true,
+                    UseOnTimeCompletion = true,
+                    UseConferences = false,
+                    UseSocialActivity = false,
+                    UseSleepHours = false,
+                    UseFamilySupport = false,
+                    UseMotivation = false
+                }
+            };
+        }
+
+        private void BtnOpenResearchScenario_Click(object sender, EventArgs e)
+        {
+            if (_mlService == null)
+            {
+                MessageBox.Show(
+                    "Модели ещё загружаются. Повторите попытку после завершения инициализации.",
+                    "Модели не готовы",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
+
+            using (var form = new ScenarioForm(
+                _mlService, CreateResearchBaseline(), _isDarkTheme))
+            {
+                form.ShowDialog(this);
+            }
         }
 
         private void BtnScenario_Click(object sender, EventArgs e)
