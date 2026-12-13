@@ -231,7 +231,7 @@ CREATE INDEX IF NOT EXISTS IX_WorkspaceJournalSessions_JournalDate
 CREATE TABLE IF NOT EXISTS WorkspaceAttendanceRecords (
     SessionId INTEGER NOT NULL,
     StudentId TEXT NOT NULL,
-    Status TEXT NOT NULL CHECK(Status IN ('present', 'absent', 'late', 'excused')),
+    Status TEXT NOT NULL DEFAULT '' CHECK(Status IN ('', 'present', 'absent', 'late', 'excused')),
     UpdatedAt TEXT NOT NULL,
     PRIMARY KEY(SessionId, StudentId),
     FOREIGN KEY(SessionId) REFERENCES WorkspaceJournalSessions(Id) ON DELETE CASCADE,
@@ -1336,12 +1336,9 @@ WHERE Id = @assignment AND JournalId = @journal
         using var command = connection.CreateCommand();
         command.CommandText = @"
 SELECT s.Id, s.SessionDate, s.SessionType, s.Topic,
-       (SELECT COUNT(*)
-        FROM WorkspaceGroupMemberships m
-        JOIN WorkspaceStudents st ON st.Id = m.StudentId AND st.IsArchived = 0
-        JOIN WorkspaceJournals j ON j.GroupId = m.GroupId AND j.StudyPeriodId = m.StudyPeriodId
-        WHERE j.Id = s.JournalId) AS TotalStudents,
-       COUNT(a.StudentId) AS MarkedCount,
+       (SELECT COUNT(*) FROM WorkspaceAttendanceRecords snapshot
+        WHERE snapshot.SessionId = s.Id) AS TotalStudents,
+       SUM(CASE WHEN a.Status <> '' THEN 1 ELSE 0 END) AS MarkedCount,
        SUM(CASE WHEN a.Status = 'present' THEN 1 ELSE 0 END) AS PresentCount,
        SUM(CASE WHEN a.Status = 'absent' THEN 1 ELSE 0 END) AS AbsentCount,
        SUM(CASE WHEN a.Status = 'late' THEN 1 ELSE 0 END) AS LateCount,
@@ -1376,47 +1373,25 @@ ORDER BY s.SessionDate DESC, s.Id DESC;";
     {
         var rows = new List<AttendanceStudentRow>();
         using var connection = Open();
-
-        int groupId;
-        int periodId;
-        using (var sessionCommand = connection.CreateCommand())
-        {
-            sessionCommand.CommandText = @"
-SELECT j.GroupId, j.StudyPeriodId
-FROM WorkspaceJournalSessions s
-JOIN WorkspaceJournals j ON j.Id = s.JournalId
-WHERE s.Id = @session AND s.JournalId = @journal AND j.IsArchived = 0;";
-            sessionCommand.Parameters.AddWithValue("@session", sessionId);
-            sessionCommand.Parameters.AddWithValue("@journal", journalId);
-            using var reader = sessionCommand.ExecuteReader();
-            if (!reader.Read())
-                throw new InvalidOperationException("Занятие не найдено в выбранном журнале.");
-            groupId = reader.GetInt32(0);
-            periodId = reader.GetInt32(1);
-        }
-
         using var command = connection.CreateCommand();
         command.CommandText = @"
-SELECT s.Id, s.FullName, COALESCE(a.Status, '')
-FROM WorkspaceGroupMemberships m
-JOIN WorkspaceStudents s ON s.Id = m.StudentId
-LEFT JOIN WorkspaceAttendanceRecords a
-       ON a.SessionId = @session AND a.StudentId = s.Id
-WHERE m.GroupId = @group
-  AND m.StudyPeriodId = @period
-  AND s.IsArchived = 0
+SELECT s.Id, s.FullName, a.Status
+FROM WorkspaceAttendanceRecords a
+JOIN WorkspaceJournalSessions session ON session.Id = a.SessionId
+JOIN WorkspaceJournals j ON j.Id = session.JournalId
+JOIN WorkspaceStudents s ON s.Id = a.StudentId
+WHERE a.SessionId = @session AND session.JournalId = @journal AND j.IsArchived = 0
 ORDER BY s.FullName;";
         command.Parameters.AddWithValue("@session", sessionId);
-        command.Parameters.AddWithValue("@group", groupId);
-        command.Parameters.AddWithValue("@period", periodId);
-        using var attendanceReader = command.ExecuteReader();
-        while (attendanceReader.Read())
+        command.Parameters.AddWithValue("@journal", journalId);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
         {
             rows.Add(new AttendanceStudentRow
             {
-                StudentId = attendanceReader.GetString(0),
-                FullName = attendanceReader.GetString(1),
-                Status = attendanceReader.GetString(2)
+                StudentId = reader.GetString(0),
+                FullName = reader.GetString(1),
+                Status = reader.GetString(2)
             });
         }
         return rows;
@@ -1444,13 +1419,15 @@ ORDER BY s.FullName;";
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
 
+        int groupId;
+        int periodId;
         string startDate;
         string endDate;
         using (var periodCommand = connection.CreateCommand())
         {
             periodCommand.Transaction = transaction;
             periodCommand.CommandText = @"
-SELECT p.StartDate, p.EndDate
+SELECT j.GroupId, j.StudyPeriodId, p.StartDate, p.EndDate
 FROM WorkspaceJournals j
 JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
 WHERE j.Id = @journal AND j.IsArchived = 0;";
@@ -1458,8 +1435,10 @@ WHERE j.Id = @journal AND j.IsArchived = 0;";
             using var reader = periodCommand.ExecuteReader();
             if (!reader.Read())
                 throw new InvalidOperationException("Учебный журнал не найден.");
-            startDate = reader.GetString(0);
-            endDate = reader.GetString(1);
+            groupId = reader.GetInt32(0);
+            periodId = reader.GetInt32(1);
+            startDate = reader.GetString(2);
+            endDate = reader.GetString(3);
         }
 
         string dateText = sessionDate.Date.ToString("yyyy-MM-dd");
@@ -1483,6 +1462,22 @@ VALUES(@journal, @date, @type, @topic, @created);";
         getId.CommandText = "SELECT last_insert_rowid();";
         int sessionId = Convert.ToInt32(getId.ExecuteScalar());
 
+        using (var snapshot = connection.CreateCommand())
+        {
+            snapshot.Transaction = transaction;
+            snapshot.CommandText = @"
+INSERT INTO WorkspaceAttendanceRecords(SessionId, StudentId, Status, UpdatedAt)
+SELECT @session, m.StudentId, '', @updated
+FROM WorkspaceGroupMemberships m
+JOIN WorkspaceStudents s ON s.Id = m.StudentId
+WHERE m.GroupId = @group AND m.StudyPeriodId = @period AND s.IsArchived = 0;";
+            snapshot.Parameters.AddWithValue("@session", sessionId);
+            snapshot.Parameters.AddWithValue("@updated", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            snapshot.Parameters.AddWithValue("@group", groupId);
+            snapshot.Parameters.AddWithValue("@period", periodId);
+            snapshot.ExecuteNonQuery();
+        }
+
         transaction.Commit();
         return sessionId;
     }
@@ -1495,66 +1490,55 @@ VALUES(@journal, @date, @type, @topic, @created);";
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
 
-        int groupId;
-        int periodId;
         using (var sessionCommand = connection.CreateCommand())
         {
             sessionCommand.Transaction = transaction;
             sessionCommand.CommandText = @"
-SELECT j.GroupId, j.StudyPeriodId
+SELECT COUNT(*)
 FROM WorkspaceJournalSessions s
 JOIN WorkspaceJournals j ON j.Id = s.JournalId
 WHERE s.Id = @session AND s.JournalId = @journal AND j.IsArchived = 0;";
             sessionCommand.Parameters.AddWithValue("@session", sessionId);
             sessionCommand.Parameters.AddWithValue("@journal", journalId);
-            using var reader = sessionCommand.ExecuteReader();
-            if (!reader.Read())
+            if (Convert.ToInt32(sessionCommand.ExecuteScalar()) != 1)
                 throw new InvalidOperationException("Занятие не найдено в выбранном журнале.");
-            groupId = reader.GetInt32(0);
-            periodId = reader.GetInt32(1);
         }
 
         var roster = new HashSet<string>(StringComparer.Ordinal);
         using (var rosterCommand = connection.CreateCommand())
         {
             rosterCommand.Transaction = transaction;
-            rosterCommand.CommandText = @"
-SELECT m.StudentId
-FROM WorkspaceGroupMemberships m
-JOIN WorkspaceStudents s ON s.Id = m.StudentId
-WHERE m.GroupId = @group AND m.StudyPeriodId = @period AND s.IsArchived = 0;";
-            rosterCommand.Parameters.AddWithValue("@group", groupId);
-            rosterCommand.Parameters.AddWithValue("@period", periodId);
+            rosterCommand.CommandText = "SELECT StudentId FROM WorkspaceAttendanceRecords WHERE SessionId = @session;";
+            rosterCommand.Parameters.AddWithValue("@session", sessionId);
             using var reader = rosterCommand.ExecuteReader();
             while (reader.Read()) roster.Add(reader.GetString(0));
         }
 
         if (records.Count != roster.Count)
-            throw new InvalidOperationException("Нужно сохранить отметку для каждого студента журнала. Обновите страницу и повторите попытку.");
+            throw new InvalidOperationException("Нужно сохранить отметку для каждого студента, включённого в занятие. Обновите страницу и повторите попытку.");
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         string updatedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
         foreach (var record in records)
         {
             if (string.IsNullOrWhiteSpace(record.StudentId) || !roster.Contains(record.StudentId) || !seen.Add(record.StudentId))
-                throw new InvalidOperationException("Список студентов для отметки не соответствует составу группы.");
+                throw new InvalidOperationException("Список студентов для отметки не соответствует составу занятия.");
 
             if (record.Status is not ("present" or "absent" or "late" or "excused"))
                 throw new InvalidOperationException("Выберите статус посещаемости для каждого студента.");
 
-            using var upsert = connection.CreateCommand();
-            upsert.Transaction = transaction;
-            upsert.CommandText = @"
-INSERT INTO WorkspaceAttendanceRecords(SessionId, StudentId, Status, UpdatedAt)
-VALUES(@session, @student, @status, @updated)
-ON CONFLICT(SessionId, StudentId) DO UPDATE SET
-    Status = excluded.Status,
-    UpdatedAt = excluded.UpdatedAt;";
-            upsert.Parameters.AddWithValue("@session", sessionId);
-            upsert.Parameters.AddWithValue("@student", record.StudentId);
-            upsert.Parameters.AddWithValue("@status", record.Status);
-            upsert.Parameters.AddWithValue("@updated", updatedAt);
-            upsert.ExecuteNonQuery();
+            using var update = connection.CreateCommand();
+            update.Transaction = transaction;
+            update.CommandText = @"
+UPDATE WorkspaceAttendanceRecords
+SET Status = @status, UpdatedAt = @updated
+WHERE SessionId = @session AND StudentId = @student;";
+            update.Parameters.AddWithValue("@session", sessionId);
+            update.Parameters.AddWithValue("@student", record.StudentId);
+            update.Parameters.AddWithValue("@status", record.Status);
+            update.Parameters.AddWithValue("@updated", updatedAt);
+            if (update.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Не удалось обновить отметку одного из студентов.");
         }
 
         transaction.Commit();
