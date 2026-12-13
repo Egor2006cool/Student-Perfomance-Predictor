@@ -245,7 +245,9 @@ WHERE type = 'table'
   AND name IN (
     'WorkspaceGroups', 'WorkspaceAcademicYears', 'WorkspaceStudyPeriods',
     'WorkspaceStudents', 'WorkspaceGroupMemberships', 'WorkspaceDisciplines',
-    'WorkspaceCategories', 'WorkspaceTaskTemplates', 'WorkspaceJournals'
+    'WorkspaceCategories', 'WorkspaceTaskTemplates', 'WorkspaceJournals',
+    'WorkspaceSharedCategoryWeights', 'WorkspaceJournalCategoryWeights',
+    'WorkspaceAssignedTasks', 'WorkspaceTaskAttempts'
   );";
             var found = Convert.ToInt32(command.ExecuteScalar());
             status.Ready = found == 13;
