@@ -37,6 +37,58 @@ else if (journal is not null)
         <span class="muted-text">Оценки: целые числа от 0 до 10</span>
     </div>
 
+    <section class="panel previous-grade-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Предыдущая итоговая оценка</h2>
+                <p>Последняя сохранённая оценка по этой дисциплине за период, завершившийся до начала текущего. Она не прибавляется к текущей средней.</p>
+            </div>
+            <a class="btn btn-secondary" asp-page="/AcademicHistory" asp-route-periodId="@journal.StudyPeriodId" asp-route-disciplineId="@journal.DisciplineId">Академическая история</a>
+        </div>
+        <div class="table-wrap">
+            <table class="previous-grade-table">
+                <thead><tr><th>Студент</th><th>Итоговая оценка</th><th>Период-источник</th><th>Источник</th></tr></thead>
+                <tbody>
+                @foreach (var student in Model.PreviousFinalGrades)
+                {
+                    <tr>
+                        <td><strong>@student.FullName</strong></td>
+                        <td>
+                            @if (student.FinalGrade.HasValue)
+                            {
+                                <strong class="grade-value">@student.FinalGrade.Value.ToString("0.##") / 10</strong>
+                            }
+                            else
+                            {
+                                <span class="muted-text">Нет записи</span>
+                            }
+                        </td>
+                        <td>@(string.IsNullOrWhiteSpace(student.PeriodName) ? "—" : student.PeriodName)</td>
+                        <td>
+                            @if (!string.IsNullOrWhiteSpace(student.SourceTypeText))
+                            {
+                                <span>@student.SourceTypeText</span>
+                                @if (!string.IsNullOrWhiteSpace(student.SourceDetails))
+                                {
+                                    <small class="history-source-subtext">@student.SourceDetails</small>
+                                }
+                            }
+                            else
+                            {
+                                <span class="muted-text">—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (Model.PreviousFinalGrades.Count == 0)
+                {
+                    <tr><td colspan="4" class="empty-cell">В этом журнале пока нет студентов.</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+
     <section class="panel journal-summary-panel">
         <div class="panel-heading">
             <div>
