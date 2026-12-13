@@ -18,8 +18,11 @@ public sealed class WorkspaceCookieEvents : CookieAuthenticationEvents
     {
         var idValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
         var role = context.Principal?.FindFirstValue(ClaimTypes.Role) ?? "";
+        var securityStamp = context.Principal?.FindFirstValue("spp:security_stamp") ?? "";
 
-        if (!int.TryParse(idValue, out int userId) || !_authentication.IsUserActive(userId, role))
+        if (!int.TryParse(idValue, out int userId) ||
+            string.IsNullOrWhiteSpace(securityStamp) ||
+            !_authentication.IsUserActive(userId, role, securityStamp))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
