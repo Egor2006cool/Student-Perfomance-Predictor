@@ -1,19 +1,29 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class JournalModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly IServiceProvider _services;
 
-    public JournalModel(WorkspaceDb db) => _db = db;
+    public JournalModel(WorkspaceDb db, IServiceProvider services)
+    {
+        _db = db;
+        _services = services;
+    }
 
     public JournalDetailHeader? Journal { get; private set; }
     public List<JournalStudentRow> Students { get; private set; } = new();
     public List<JournalStudentSummaryRow> StudentSummaries { get; private set; } = new();
     public List<PreviousFinalGradeRow> PreviousFinalGrades { get; private set; } = new();
+    public List<JournalPredictionInputRow> PredictionInputs { get; private set; } = new();
+    public List<AcademicPredictionRow> Predictions { get; private set; } = new();
+    public AcademicPredictionMetrics? PredictionMetrics { get; private set; }
+    public string? PredictionLoadError { get; private set; }
     public List<CategoryWeightRow> CategoryWeightsForView { get; private set; } = new();
     public List<LookupRow> Categories { get; private set; } = new();
     public List<TaskTemplateRow> Templates { get; private set; } = new();
@@ -136,6 +146,28 @@ public sealed class JournalModel : PageModel
         return RedirectToPage(new { id });
     }
 
+
+    private void LoadPredictions(int journalId)
+    {
+        PredictionInputs = _db.GetJournalPredictionInputs(journalId);
+
+        try
+        {
+            // Resolve lazily: a model-initialization problem must not prevent
+            // the teacher from opening and using the journal itself.
+            var predictor = _services.GetRequiredService<AcademicPredictionService>();
+            PredictionMetrics = predictor.Metrics;
+            Predictions = PredictionInputs
+                .Where(x => x.CanPredict)
+                .Select(predictor.Predict)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            PredictionLoadError = ex.GetBaseException().Message;
+        }
+    }
+
     private IActionResult LoadPage(int id, string? studentId)
     {
         try
@@ -146,6 +178,7 @@ public sealed class JournalModel : PageModel
             Students = _db.GetJournalStudents(id);
             StudentSummaries = _db.GetJournalStudentSummaries(id);
             PreviousFinalGrades = _db.GetPreviousFinalGradesForJournal(id);
+            LoadPredictions(id);
             CategoryWeightsForView = _db.GetJournalCategoryWeights(id);
             Categories = _db.GetJournalCategories(id);
             Templates = _db.GetJournalTemplates(id);
