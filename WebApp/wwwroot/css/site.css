@@ -204,3 +204,6 @@ h1,h2,h3,p{margin-top:0}h1{font-size:29px;letter-spacing:-.04em;margin:4px 0 7px
 .recommendation-item.critical .recommendation-heading span{color:#ffb4bc}
 .recommendation-item p{font-size:10px;line-height:1.45;margin:5px 0 0}
 @media(max-width:850px){.recommendation-list{grid-template-columns:1fr}}
+
+
+.recommendation-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
