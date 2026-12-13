@@ -1,0 +1,35 @@
+@page
+@model AuditLogModel
+@{
+    ViewData["Title"] = "Журнал действий";
+    ViewData["Section"] = "Безопасность";
+}
+<div class="page-title-row">
+    <div><div class="eyebrow">БЕЗОПАСНОСТЬ</div><h1>Журнал действий</h1><p>Последние 300 событий: входы, управление пользователями и изменения учебных данных.</p></div>
+    <span class="page-count">@Model.Entries.Count событий</span>
+</div>
+<section class="panel">
+    <div class="table-wrap">
+        <table class="audit-table">
+            <thead><tr><th>Дата и время (UTC)</th><th>Пользователь</th><th>Роль</th><th>Действие</th><th>Объект</th><th>Описание</th><th>IP</th></tr></thead>
+            <tbody>
+            @foreach (var entry in Model.Entries)
+            {
+                <tr>
+                    <td>@entry.CreatedAt</td>
+                    <td><strong>@(string.IsNullOrWhiteSpace(entry.UserName) ? "Неизвестный" : entry.UserName)</strong></td>
+                    <td>@(entry.Role == "Administrator" ? "Администратор" : entry.Role == "Teacher" ? "Преподаватель" : "—")</td>
+                    <td><code>@entry.ActionKey</code></td>
+                    <td>@entry.EntityType @(string.IsNullOrWhiteSpace(entry.EntityId) ? "" : "#" + entry.EntityId)</td>
+                    <td>@entry.Details</td>
+                    <td>@(string.IsNullOrWhiteSpace(entry.RemoteIp) ? "—" : entry.RemoteIp)</td>
+                </tr>
+            }
+            @if (Model.Entries.Count == 0)
+            {
+                <tr><td colspan="7" class="empty-cell">Записей пока нет.</td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</section>
