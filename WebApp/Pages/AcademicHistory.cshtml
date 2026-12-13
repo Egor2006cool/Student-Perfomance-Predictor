@@ -1,0 +1,142 @@
+@page
+@model AcademicHistoryModel
+@{
+    ViewData["Title"] = "Академическая история";
+    ViewData["Section"] = "Академическая история";
+}
+<div class="page-title-row">
+    <div>
+        <div class="eyebrow">ИТОГОВЫЕ РЕЗУЛЬТАТЫ</div>
+        <h1>Академическая история</h1>
+        <p>Итоговые оценки студентов по дисциплинам и учебным периодам.</p>
+    </div>
+    <span class="page-count">@Model.Students.Count студент(ов)</span>
+</div>
+
+@if (TempData["HistoryNotice"] is string notice)
+{
+    <div class="notice notice-success"><div class="notice-icon">✓</div><div><strong>@notice</strong></div></div>
+}
+@if (TempData["HistoryError"] is string error)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось сохранить оценки</strong><p>@error</p></div></div>
+}
+@if (Model.LoadError is not null)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось загрузить академическую историю</strong><p>@Model.LoadError</p></div></div>
+}
+else
+{
+    <section class="panel history-filter-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Выбор учебного периода и дисциплины</h2>
+                <p>Итоговая оценка хранится отдельно для каждого студента, предмета и периода.</p>
+            </div>
+        </div>
+        @if (Model.Periods.Count == 0 || Model.Disciplines.Count == 0)
+        {
+            <div class="inline-warning">Сначала создайте учебный период и хотя бы одну дисциплину.</div>
+        }
+        else
+        {
+            <form method="get" class="history-filter-form">
+                <div class="form-field">
+                    <label for="period-filter">Учебный период</label>
+                    <select id="period-filter" name="periodId">
+                        @foreach (var period in Model.Periods)
+                        {
+                            <option value="@period.Id" selected="@(period.Id == Model.SelectedPeriodId)">@period.Name · @period.YearName</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-field">
+                    <label for="discipline-filter">Дисциплина</label>
+                    <select id="discipline-filter" name="disciplineId">
+                        @foreach (var discipline in Model.Disciplines)
+                        {
+                            <option value="@discipline.Id" selected="@(discipline.Id == Model.SelectedDisciplineId)">@discipline.Name</option>
+                        }
+                    </select>
+                </div>
+                <button class="btn btn-primary" type="submit">Показать студентов</button>
+            </form>
+        }
+    </section>
+
+    @if (Model.SelectedPeriod is not null && Model.SelectedDiscipline is not null)
+    {
+        <section class="history-explainer">
+            <div class="history-explainer-icon">↗</div>
+            <div>
+                <strong>Как оценки переходят в следующий период</strong>
+                <p>Когда этот же студент будет включён в следующий учебный период по той же дисциплине, последняя итоговая оценка из более раннего периода автоматически появится в его журнале как предыдущая оценка. Копировать её вручную не нужно.</p>
+            </div>
+        </section>
+
+        <section class="panel history-grades-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Итоговые оценки · @Model.SelectedDiscipline.Name</h2>
+                    <p>@Model.SelectedPeriod.Name · @Model.SelectedPeriod.YearName · @Model.SelectedPeriod.StartDate — @Model.SelectedPeriod.EndDate</p>
+                </div>
+                <span class="page-count">@Model.Students.Count студент(ов)</span>
+            </div>
+
+            @if (Model.Students.Count == 0)
+            {
+                <div class="empty-state">В выбранном учебном периоде пока нет студентов. Добавьте их в группы на этот период, чтобы внести итоговые оценки.</div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Save" class="history-grades-form">
+                    <input type="hidden" name="periodId" value="@Model.SelectedPeriodId" />
+                    <input type="hidden" name="disciplineId" value="@Model.SelectedDisciplineId" />
+                    <div class="history-table-wrap">
+                        <table class="history-grade-table">
+                            <thead>
+                                <tr><th>Студент</th><th>Итоговая оценка (0–10)</th><th>Источник оценки</th><th>Уточнение источника</th></tr>
+                            </thead>
+                            <tbody>
+                            @for (int i = 0; i < Model.Grades.Count; i++)
+                            {
+                                var student = Model.Grades[i];
+                                <tr>
+                                    <td>
+                                        <strong>@Model.Students[i].FullName</strong>
+                                        <input type="hidden" name="Grades[@i].StudentId" value="@student.StudentId" />
+                                    </td>
+                                    <td>
+                                        <input class="history-grade-input" type="number" name="Grades[@i].FinalGrade"
+                                               min="0" max="10" step="0.01"
+                                               value="@(student.FinalGrade?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "")"
+                                               placeholder="Не внесена" />
+                                    </td>
+                                    <td>
+                                        <select class="history-source-select" name="Grades[@i].SourceType">
+                                            <option value="journal" selected="@(student.SourceType == "journal")">Учебный журнал</option>
+                                            <option value="transcript" selected="@(student.SourceType == "transcript")">Ведомость / выписка</option>
+                                            <option value="import" selected="@(student.SourceType == "import")">Перенос из другой системы</option>
+                                            <option value="teacher" selected="@(student.SourceType == "teacher")">Внесено преподавателем</option>
+                                            <option value="other" selected="@(student.SourceType == "other")">Другой источник</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <input class="history-source-details" type="text" name="Grades[@i].SourceDetails"
+                                               maxlength="500" value="@student.SourceDetails"
+                                               placeholder="Например, ведомость № 12 от 20.06.2026" />
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="history-form-footer">
+                        <p class="form-hint">Оставьте поле оценки пустым, чтобы удалить ранее внесённую итоговую оценку. Источник можно уточнить названием документа или системы.</p>
+                        <button class="btn btn-primary" type="submit">Сохранить итоговые оценки</button>
+                    </div>
+                </form>
+            }
+        </section>
+    }
+}
