@@ -66,6 +66,7 @@ else
                         <label asp-for="StudyPeriodId">Учебный период</label>
                         <select asp-for="StudyPeriodId"><option value="">Выберите период</option>@foreach (var period in Model.Periods) { <option value="@period.Id">@period.Name</option> }</select>
                         <label class="checkbox-row"><input asp-for="ReuseExisting" /> Использовать существующую карточку с таким ФИО</label>
+                        <p class="form-hint">Чтобы предыдущие итоговые оценки автоматически перешли за студентом в новый период, используйте его прежнюю карточку. При создании новой карточки история не связывается.</p>
                         <button class="btn btn-primary" type="submit">Добавить студента</button>
                     </form>
                 }
