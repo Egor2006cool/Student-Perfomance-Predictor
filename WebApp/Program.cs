@@ -1,9 +1,11 @@
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorPages();
 builder.Services.AddSingleton<WorkspaceDb>();
+builder.Services.AddSingleton<AcademicPredictionService>();
 
 var app = builder.Build();
 
