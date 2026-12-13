@@ -22,7 +22,12 @@ public sealed class PeriodsModel : PageModel
     [BindProperty] public DateTime PeriodStart { get; set; } = new(2026, 9, 1);
     [BindProperty] public DateTime PeriodEnd { get; set; } = new(2026, 12, 31);
 
-    public void OnGet() => LoadData();
+    public void OnGet(int? academicYearId = null)
+    {
+        LoadData();
+        if (academicYearId.HasValue && Years.Any(x => x.Id == academicYearId.Value))
+            AcademicYearId = academicYearId.Value;
+    }
 
     public IActionResult OnPostCreateYear()
     {
@@ -33,8 +38,9 @@ public sealed class PeriodsModel : PageModel
         try
         {
             _db.CreateAcademicYear(YearName, YearStart, YearEnd);
+            var createdYearId = _db.GetYears().OrderByDescending(x => x.Id).FirstOrDefault()?.Id;
             TempData["Success"] = "Учебный год создан.";
-            return RedirectToPage();
+            return RedirectToPage(new { academicYearId = createdYearId });
         }
         catch (Exception ex)
         {
@@ -55,7 +61,7 @@ public sealed class PeriodsModel : PageModel
         {
             _db.CreateStudyPeriod(AcademicYearId, PeriodName, PeriodStart, PeriodEnd);
             TempData["Success"] = "Учебный период создан.";
-            return RedirectToPage();
+            return RedirectToPage(new { academicYearId = AcademicYearId });
         }
         catch (Exception ex)
         {
