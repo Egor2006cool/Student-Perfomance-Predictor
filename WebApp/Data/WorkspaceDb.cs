@@ -687,8 +687,7 @@ WHERE Id = @template
     }
 
 
-    // Journal workspace methods. These operate only on tables created by the legacy
-    // TeacherWorkspaceDataService; this web project never creates or migrates schema.
+    // Journal workspace methods operate on the shared Workspace tables.
     public JournalDetailHeader? GetJournal(int journalId)
     {
         using var connection = Open();
