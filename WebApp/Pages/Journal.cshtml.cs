@@ -11,13 +11,15 @@ public sealed class JournalModel : PageModel
     private readonly IServiceProvider _services;
     private readonly WorkspaceAuditService _audit;
     private readonly AcademicRecommendationService _recommendations;
+    private readonly JournalReportService _reports;
 
-    public JournalModel(WorkspaceDb db, IServiceProvider services, WorkspaceAuditService audit, AcademicRecommendationService recommendations)
+    public JournalModel(WorkspaceDb db, IServiceProvider services, WorkspaceAuditService audit, AcademicRecommendationService recommendations, JournalReportService reports)
     {
         _db = db;
         _services = services;
         _audit = audit;
         _recommendations = recommendations;
+        _reports = reports;
     }
 
     public JournalDetailHeader? Journal { get; private set; }
@@ -156,6 +158,57 @@ public sealed class JournalModel : PageModel
         return RedirectToPage(new { id, studentId });
     }
 
+
+    public IActionResult OnGetExportStudentExcel(int id, string studentId)
+        => ExportStudentReport(id, studentId, pdf: false);
+
+    public IActionResult OnGetExportStudentPdf(int id, string studentId)
+        => ExportStudentReport(id, studentId, pdf: true);
+
+    private IActionResult ExportStudentReport(int journalId, string studentId, bool pdf)
+    {
+        try
+        {
+            var journal = _db.GetJournal(journalId);
+            if (journal is null)
+                return NotFound();
+
+            if (string.IsNullOrWhiteSpace(studentId))
+                return BadRequest();
+
+            var input = _db.GetJournalPredictionInputs(journalId)
+                .FirstOrDefault(x => string.Equals(x.StudentId, studentId, StringComparison.Ordinal));
+            if (input is null)
+                return NotFound();
+            if (!input.CanPredict)
+                throw new InvalidOperationException("Для формирования отчёта по этому студенту пока недостаточно данных журнала.");
+
+            var predictor = _services.GetRequiredService<AcademicPredictionService>();
+            var prediction = predictor.Predict(input);
+            var recommendations = _recommendations.Build(input);
+            byte[] content = pdf
+                ? _reports.CreatePdf(journal, input, prediction, predictor.Metrics, recommendations)
+                : _reports.CreateExcel(journal, input, prediction, predictor.Metrics, recommendations);
+
+            _audit.Record("journal.student_report_exported", "journal", journalId.ToString(),
+                pdf ? "Сформирован PDF-отчёт по студенту." : "Сформирован Excel-отчёт по студенту.");
+
+            string safeName = string.Concat(input.FullName.Select(ch =>
+                Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch)).Trim();
+            if (string.IsNullOrWhiteSpace(safeName)) safeName = "student";
+            string extension = pdf ? ".pdf" : ".xlsx";
+            string fileName = $"Отчёт_{safeName}_{DateTime.Now:yyyyMMdd_HHmm}{extension}";
+            string contentType = pdf
+                ? "application/pdf"
+                : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            return File(content, contentType, fileName);
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+            return RedirectToPage(new { id = journalId, studentId });
+        }
+    }
 
     public IActionResult OnPostSaveForecastSnapshot(int id)
     {
