@@ -53,11 +53,11 @@ namespace StudentPerformancePredictor
 
         // Навигация
         private Panel pnlSidebar, pnlContent;
-        private Panel pgGuide, pgModelChecks, pgWeb;
+        private Panel pgModelChecks;
         private Button[] navButtons;
 
         // Страницы 
-        private Panel pgInput, pgResult, pgCharts, pgDatabase, pgModels, pgActualEvaluation;
+        private Panel pgModels;
 
         // Контролы: Ввод 
         private TextBox txtStudentName;
@@ -136,7 +136,6 @@ namespace StudentPerformancePredictor
         private Label lblWebStatus, lblWebAddress;
         private Button btnWebStart, btnWebOpen, btnWebStop;
         private readonly TeacherWebAppLauncher _teacherWebAppLauncher = new TeacherWebAppLauncher();
-        private bool _teacherWebLaunchInProgress;
 
         public MainForm()
         {
@@ -2847,7 +2846,7 @@ namespace StudentPerformancePredictor
             pnlSidebar.BackColor = BgSidebar;
             pnlContent.BackColor = BgMain;
 
-            foreach (var pg in new[] { pgGuide, pgInput, pgResult, pgCharts, pgDatabase, pgModels, pgModelChecks, pgActualEvaluation, pgWeb })
+            foreach (var pg in new[] { pgModels, pgModelChecks })
             {
                 if (pg == null) continue;
                 pg.BackColor = BgMain;
