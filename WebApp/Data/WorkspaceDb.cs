@@ -4,9 +4,9 @@ using Microsoft.Data.Sqlite;
 namespace StudentPerformance.Web.Data;
 
 /// <summary>
-/// Compatibility data access for the current Workspace tables.
-/// It deliberately uses the same SQLite file as the legacy WinForms workspace.
-/// No schema reset or automatic destructive migration is performed here.
+/// Data access and non-destructive schema initialization for the teacher workspace.
+/// Uses the same SQLite file as the desktop ML application.
+/// Existing Workspace data is preserved; only missing tables and indexes are created.
 /// </summary>
 public sealed class WorkspaceDb
 {
