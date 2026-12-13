@@ -41,7 +41,7 @@
         }
     }
 
-    function renderPage(html, rawUrl) {
+    function renderPage(html, rawUrl, updateHistory = true) {
         const parsedDocument = new DOMParser().parseFromString(html, "text/html");
         const newContent = parsedDocument.querySelector(pageContentSelector);
         const currentContent = document.querySelector(pageContentSelector);
@@ -68,20 +68,31 @@
         const canonicalUrl = getCanonicalUrl(rawUrl);
         if (canonicalUrl.origin !== window.location.origin) return false;
 
-        history.replaceState(
-            {
-                ...(history.state && typeof history.state === "object" ? history.state : {}),
-                sppAjaxPage: true,
-                scrollY: window.scrollY
-            },
-            "",
-            window.location.href
-        );
-        history.pushState(
-            { sppAjaxPage: true, scrollY: window.scrollY },
-            "",
-            canonicalUrl.href
-        );
+        if (updateHistory) {
+            history.replaceState(
+                {
+                    ...(history.state && typeof history.state === "object" ? history.state : {}),
+                    sppAjaxPage: true,
+                    scrollY: window.scrollY
+                },
+                "",
+                window.location.href
+            );
+            history.pushState(
+                { sppAjaxPage: true, scrollY: window.scrollY },
+                "",
+                canonicalUrl.href
+            );
+        } else {
+            history.replaceState(
+                {
+                    ...(history.state && typeof history.state === "object" ? history.state : {}),
+                    sppAjaxPage: true
+                },
+                "",
+                canonicalUrl.href
+            );
+        }
 
         runPageScripts(parsedDocument);
         return true;
@@ -97,7 +108,7 @@
         if (!response.ok) throw new Error("Не удалось загрузить страницу.");
         const html = await response.text();
 
-        if (!renderPage(html, response.url || url)) {
+        if (!renderPage(html, response.url || url, false)) {
             window.location.reload();
             return;
         }
