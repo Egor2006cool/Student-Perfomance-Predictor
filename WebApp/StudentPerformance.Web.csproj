@@ -14,9 +14,4 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="../Services/StudentNameProtector.cs" Link="Legacy/StudentNameProtector.cs" />
-  </ItemGroup>
-</Project>
+  </ItemGroup></Project>
