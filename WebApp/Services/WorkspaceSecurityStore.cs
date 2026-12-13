@@ -1,0 +1,386 @@
+using Microsoft.Data.Sqlite;
+
+namespace StudentPerformance.Web.Services;
+
+public sealed class WorkspaceSecurityStore
+{
+    private readonly string _connectionString;
+
+    public WorkspaceSecurityStore(IConfiguration configuration)
+    {
+        var configured = configuration.GetConnectionString("Workspace");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var builder = new SqliteConnectionStringBuilder(configured)
+            {
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                ForeignKeys = true,
+                DefaultTimeout = 10
+            };
+            _connectionString = builder.ToString();
+        }
+        else
+        {
+            var path = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "StudentPerformancePredictor",
+                "students.db");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            _connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = path,
+                Mode = SqliteOpenMode.ReadWriteCreate,
+                Cache = SqliteCacheMode.Shared,
+                ForeignKeys = true,
+                DefaultTimeout = 10
+            }.ToString();
+        }
+
+        EnsureSchema();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        using var pragma = connection.CreateCommand();
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 10000;";
+        pragma.ExecuteNonQuery();
+        return connection;
+    }
+
+    private void EnsureSchema()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+CREATE TABLE IF NOT EXISTS WorkspaceUsers (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    UserName TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    PasswordHash TEXT NOT NULL,
+    Role TEXT NOT NULL CHECK(Role IN ('Administrator', 'Teacher')),
+    IsActive INTEGER NOT NULL DEFAULT 1 CHECK(IsActive IN (0, 1)),
+    CreatedAt TEXT NOT NULL,
+    LastLoginAt TEXT NULL
+);
+CREATE TABLE IF NOT EXISTS WorkspaceAuditLog (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    UserId INTEGER NULL,
+    UserName TEXT NOT NULL DEFAULT '',
+    Role TEXT NOT NULL DEFAULT '',
+    ActionKey TEXT NOT NULL,
+    EntityType TEXT NOT NULL DEFAULT '',
+    EntityId TEXT NULL,
+    Details TEXT NOT NULL DEFAULT '',
+    RemoteIp TEXT NOT NULL DEFAULT '',
+    CreatedAt TEXT NOT NULL,
+    FOREIGN KEY(UserId) REFERENCES WorkspaceUsers(Id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_CreatedAt
+    ON WorkspaceAuditLog(CreatedAt DESC, Id DESC);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_User
+    ON WorkspaceAuditLog(UserId, CreatedAt DESC);
+";
+        command.ExecuteNonQuery();
+    }
+
+    public bool HasUsers()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM WorkspaceUsers LIMIT 1);";
+        return Convert.ToInt32(command.ExecuteScalar()) == 1;
+    }
+
+    public WorkspaceUserRecord? FindUserByName(string userName)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, '')
+FROM WorkspaceUsers
+WHERE UserName = @userName COLLATE NOCASE
+LIMIT 1;";
+        command.Parameters.AddWithValue("@userName", userName.Trim());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadUser(reader) : null;
+    }
+
+    public WorkspaceUserRecord? GetUserById(int userId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, '')
+FROM WorkspaceUsers WHERE Id = @id LIMIT 1;";
+        command.Parameters.AddWithValue("@id", userId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadUser(reader) : null;
+    }
+
+    public WorkspaceUserRecord CreateInitialAdministrator(string userName, string passwordHash)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        using (var count = connection.CreateCommand())
+        {
+            count.Transaction = transaction;
+            count.CommandText = "SELECT COUNT(*) FROM WorkspaceUsers;";
+            if (Convert.ToInt32(count.ExecuteScalar()) != 0)
+                throw new InvalidOperationException("Первоначальная настройка уже выполнена. Войдите в систему под существующей учётной записью.");
+        }
+
+        using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = @"
+INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt)
+VALUES(@userName, @passwordHash, 'Administrator', 1, @createdAt);";
+            insert.Parameters.AddWithValue("@userName", userName.Trim());
+            insert.Parameters.AddWithValue("@passwordHash", passwordHash);
+            insert.Parameters.AddWithValue("@createdAt", Now());
+            insert.ExecuteNonQuery();
+        }
+
+        int id;
+        using (var identity = connection.CreateCommand())
+        {
+            identity.Transaction = transaction;
+            identity.CommandText = "SELECT last_insert_rowid();";
+            id = Convert.ToInt32(identity.ExecuteScalar());
+        }
+
+        transaction.Commit();
+        return GetUserById(id) ?? throw new InvalidOperationException("Не удалось прочитать созданную учётную запись.");
+    }
+
+    public WorkspaceUserRecord CreateTeacher(string userName, string passwordHash)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+INSERT INTO WorkspaceUsers(UserName, PasswordHash, Role, IsActive, CreatedAt)
+VALUES(@userName, @passwordHash, 'Teacher', 1, @createdAt);
+SELECT last_insert_rowid();";
+        command.Parameters.AddWithValue("@userName", userName.Trim());
+        command.Parameters.AddWithValue("@passwordHash", passwordHash);
+        command.Parameters.AddWithValue("@createdAt", Now());
+        int id = Convert.ToInt32(command.ExecuteScalar());
+        return GetUserById(id) ?? throw new InvalidOperationException("Не удалось прочитать созданную учётную запись.");
+    }
+
+    public void UpdateLastLogin(int userId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE WorkspaceUsers SET LastLoginAt = @at WHERE Id = @id;";
+        command.Parameters.AddWithValue("@at", Now());
+        command.Parameters.AddWithValue("@id", userId);
+        command.ExecuteNonQuery();
+    }
+
+    public bool IsUserActive(int userId, string role)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT EXISTS(
+    SELECT 1 FROM WorkspaceUsers
+    WHERE Id = @id AND IsActive = 1 AND Role = @role
+);";
+        command.Parameters.AddWithValue("@id", userId);
+        command.Parameters.AddWithValue("@role", role);
+        return Convert.ToInt32(command.ExecuteScalar()) == 1;
+    }
+
+    public void UpdatePassword(int userId, string passwordHash)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE WorkspaceUsers SET PasswordHash = @hash WHERE Id = @id;";
+        command.Parameters.AddWithValue("@hash", passwordHash);
+        command.Parameters.AddWithValue("@id", userId);
+        if (command.ExecuteNonQuery() != 1)
+            throw new InvalidOperationException("Учётная запись не найдена.");
+    }
+
+    public void SetUserActive(int userId, bool isActive, int actorUserId)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        string role;
+        using (var user = connection.CreateCommand())
+        {
+            user.Transaction = transaction;
+            user.CommandText = "SELECT Role FROM WorkspaceUsers WHERE Id = @id;";
+            user.Parameters.AddWithValue("@id", userId);
+            role = Convert.ToString(user.ExecuteScalar()) ?? "";
+            if (string.IsNullOrEmpty(role))
+                throw new InvalidOperationException("Учётная запись не найдена.");
+        }
+
+        if (!isActive && userId == actorUserId)
+            throw new InvalidOperationException("Нельзя отключить собственную учётную запись во время работы.");
+
+        if (!isActive && role == "Administrator")
+        {
+            using var admins = connection.CreateCommand();
+            admins.Transaction = transaction;
+            admins.CommandText = "SELECT COUNT(*) FROM WorkspaceUsers WHERE Role = 'Administrator' AND IsActive = 1;";
+            if (Convert.ToInt32(admins.ExecuteScalar()) <= 1)
+                throw new InvalidOperationException("Нельзя отключить последнюю активную учётную запись администратора.");
+        }
+
+        using (var update = connection.CreateCommand())
+        {
+            update.Transaction = transaction;
+            update.CommandText = "UPDATE WorkspaceUsers SET IsActive = @active WHERE Id = @id;";
+            update.Parameters.AddWithValue("@active", isActive ? 1 : 0);
+            update.Parameters.AddWithValue("@id", userId);
+            update.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    public List<WorkspaceUserSummary> GetUsers()
+    {
+        var rows = new List<WorkspaceUserSummary>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT Id, UserName, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, '')
+FROM WorkspaceUsers
+ORDER BY CASE Role WHEN 'Administrator' THEN 0 ELSE 1 END, UserName;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new WorkspaceUserSummary
+            {
+                Id = reader.GetInt32(0),
+                UserName = reader.GetString(1),
+                Role = reader.GetString(2),
+                IsActive = reader.GetInt32(3) == 1,
+                CreatedAt = reader.GetString(4),
+                LastLoginAt = reader.GetString(5)
+            });
+        }
+        return rows;
+    }
+
+    public void AddAuditEntry(
+        int? userId,
+        string userName,
+        string role,
+        string actionKey,
+        string entityType,
+        string? entityId,
+        string details,
+        string remoteIp)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+INSERT INTO WorkspaceAuditLog
+(UserId, UserName, Role, ActionKey, EntityType, EntityId, Details, RemoteIp, CreatedAt)
+VALUES(@userId, @userName, @role, @action, @entityType, @entityId, @details, @remoteIp, @createdAt);";
+        command.Parameters.AddWithValue("@userId", userId.HasValue ? userId.Value : DBNull.Value);
+        command.Parameters.AddWithValue("@userName", Limit(userName, 100));
+        command.Parameters.AddWithValue("@role", Limit(role, 40));
+        command.Parameters.AddWithValue("@action", Limit(actionKey, 100));
+        command.Parameters.AddWithValue("@entityType", Limit(entityType, 100));
+        command.Parameters.AddWithValue("@entityId", string.IsNullOrWhiteSpace(entityId) ? DBNull.Value : Limit(entityId, 100));
+        command.Parameters.AddWithValue("@details", Limit(details, 500));
+        command.Parameters.AddWithValue("@remoteIp", Limit(remoteIp, 64));
+        command.Parameters.AddWithValue("@createdAt", Now());
+        command.ExecuteNonQuery();
+    }
+
+    public List<WorkspaceAuditEntry> GetRecentAuditEntries(int limit = 300)
+    {
+        limit = Math.Clamp(limit, 1, 1000);
+        var rows = new List<WorkspaceAuditEntry>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT Id, UserName, Role, ActionKey, EntityType, COALESCE(EntityId, ''),
+       Details, RemoteIp, CreatedAt
+FROM WorkspaceAuditLog
+ORDER BY Id DESC
+LIMIT @limit;";
+        command.Parameters.AddWithValue("@limit", limit);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new WorkspaceAuditEntry
+            {
+                Id = reader.GetInt64(0),
+                UserName = reader.GetString(1),
+                Role = reader.GetString(2),
+                ActionKey = reader.GetString(3),
+                EntityType = reader.GetString(4),
+                EntityId = reader.GetString(5),
+                Details = reader.GetString(6),
+                RemoteIp = reader.GetString(7),
+                CreatedAt = reader.GetString(8)
+            });
+        }
+        return rows;
+    }
+
+    private static WorkspaceUserRecord ReadUser(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt32(0),
+        UserName = reader.GetString(1),
+        PasswordHash = reader.GetString(2),
+        Role = reader.GetString(3),
+        IsActive = reader.GetInt32(4) == 1,
+        CreatedAt = reader.GetString(5),
+        LastLoginAt = reader.GetString(6)
+    };
+
+    private static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Limit(string? value, int maxLength)
+    {
+        value ??= "";
+        return value.Length <= maxLength ? value : value[..maxLength];
+    }
+}
+
+public sealed class WorkspaceUserRecord
+{
+    public int Id { get; set; }
+    public string UserName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public string Role { get; set; } = "";
+    public bool IsActive { get; set; }
+    public string CreatedAt { get; set; } = "";
+    public string LastLoginAt { get; set; } = "";
+}
+
+public sealed class WorkspaceUserSummary
+{
+    public int Id { get; set; }
+    public string UserName { get; set; } = "";
+    public string Role { get; set; } = "";
+    public bool IsActive { get; set; }
+    public string CreatedAt { get; set; } = "";
+    public string LastLoginAt { get; set; }
+    public string RoleText => Role == "Administrator" ? "Администратор" : "Преподаватель";
+}
+
+public sealed class WorkspaceAuditEntry
+{
+    public long Id { get; set; }
+    public string UserName { get; set; } = "";
+    public string Role { get; set; } = "";
+    public string ActionKey { get; set; } = "";
+    public string EntityType { get; set; } = "";
+    public string EntityId { get; set; } = "";
+    public string Details { get; set; } = "";
+    public string RemoteIp { get; set; } = "";
+    public string CreatedAt { get; set; } = "";
+}
