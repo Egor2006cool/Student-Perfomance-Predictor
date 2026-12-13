@@ -17,8 +17,8 @@
 
 <div class="security-grid">
     <section class="panel">
-        <div class="panel-heading"><div><h2>Создать преподавателя</h2><p>Новая учётная запись получит роль преподавателя.</p></div></div>
-        <form method="post" asp-page-handler="CreateTeacher" class="form-stack">
+        <div class="panel-heading"><div><h2>Создать пользователя</h2><p>Выберите роль новой учётной записи.</p></div></div>
+        <form method="post" asp-page-handler="CreateUser" class="form-stack">
             <label asp-for="NewUserName">Логин</label>
             <input asp-for="NewUserName" minlength="3" maxlength="32" autocomplete="off" required />
             <label asp-for="NewUserRole">Роль</label>
