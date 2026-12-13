@@ -38,8 +38,9 @@ public sealed class GroupsModel : PageModel
         try
         {
             _db.CreateGroup(NewGroupCode, NewGroupName);
+            var createdGroupId = _db.GetGroups().OrderByDescending(x => x.Id).FirstOrDefault()?.Id;
             TempData["Success"] = "Группа создана.";
-            return RedirectToPage();
+            return RedirectToPage(new { groupId = createdGroupId });
         }
         catch (Exception ex)
         {
