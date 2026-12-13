@@ -8,5 +8,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.ML" Version="5.0.0" />
+    <PackageReference Include="Microsoft.ML.FastTree" Version="5.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Models\AcademicObservation.cs" Link="Shared\AcademicObservation.cs" />
+    <Compile Include="..\Services\SyntheticAcademicDataGenerator.cs" Link="Shared\SyntheticAcademicDataGenerator.cs" />
   </ItemGroup>
 </Project>
