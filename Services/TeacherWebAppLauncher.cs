@@ -33,11 +33,17 @@ namespace StudentPerformancePredictor.Services
 
             try
             {
+                string webDirectory = Path.GetDirectoryName(projectPath);
+                string builtAssembly = Path.Combine(webDirectory, "bin", "Release", "net10.0", "StudentPerformance.Web.dll");
+                bool useExistingBuild = IsBuildOutputCurrent(webDirectory, builtAssembly);
+
                 var startInfo = new ProcessStartInfo
                 {
                     FileName = "dotnet",
-                    Arguments = "run --no-launch-profile --no-restore --configuration Release --project \"" + projectPath + "\"",
-                    WorkingDirectory = Path.GetDirectoryName(projectPath),
+                    Arguments = useExistingBuild
+                        ? "\"" + builtAssembly + "\""
+                        : "run --no-launch-profile --no-restore --configuration Release --project \"" + projectPath + "\"",
+                    WorkingDirectory = webDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden
@@ -47,7 +53,9 @@ namespace StudentPerformancePredictor.Services
                 if (_ownedProcess == null)
                     return "Не удалось запустить веб-кабинет.";
 
-                for (int attempt = 0; attempt < 40; attempt++)
+                // A first build can take longer. The UI displays a visible launch state while
+                // this asynchronous wait runs, so the main WinForms window remains responsive.
+                for (int attempt = 0; attempt < 90; attempt++)
                 {
                     if (await IsReadyAsync())
                     {
@@ -67,12 +75,45 @@ namespace StudentPerformancePredictor.Services
                 }
 
                 StopOwnedProcess();
-                return "Веб-кабинет не ответил за 20 секунд. Проверьте .NET 10 SDK и порт 5080.";
+                return "Веб-кабинет не ответил за 45 секунд. Проверьте .NET 10 SDK и порт 5080.";
             }
             catch (Exception ex)
             {
                 StopOwnedProcess();
                 return "Не удалось запустить веб-кабинет: " + ex.Message;
+            }
+        }
+
+        private static bool IsBuildOutputCurrent(string webDirectory, string assemblyPath)
+        {
+            if (!File.Exists(assemblyPath))
+                return false;
+
+            try
+            {
+                DateTime assemblyWriteTime = File.GetLastWriteTimeUtc(assemblyPath);
+                foreach (string file in Directory.EnumerateFiles(webDirectory, "*", SearchOption.AllDirectories))
+                {
+                    string relativePath = file.Substring(webDirectory.Length)
+                        .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    string firstDirectory = relativePath.Split(
+                        new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                        StringSplitOptions.RemoveEmptyEntries)[0];
+
+                    if (string.Equals(firstDirectory, "bin", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(firstDirectory, "obj", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (File.GetLastWriteTimeUtc(file) > assemblyWriteTime)
+                        return false;
+                }
+
+                return true;
+            }
+            catch
+            {
+                // If timestamps cannot be checked safely, rebuild rather than risk stale code.
+                return false;
             }
         }
 
@@ -97,8 +138,8 @@ namespace StudentPerformancePredictor.Services
             {
                 var request = (HttpWebRequest)WebRequest.Create(WebUrl + "/health");
                 request.Method = "GET";
-                request.Timeout = 1000;
-                request.ReadWriteTimeout = 1000;
+                request.Timeout = 750;
+                request.ReadWriteTimeout = 750;
 
                 using (var response = (HttpWebResponse)await request.GetResponseAsync())
                     return response.StatusCode == HttpStatusCode.OK;
