@@ -157,8 +157,6 @@ namespace StudentPerformancePredictor
             SetStatus("⏳ Подготовка рабочих моделей...");
             Application.DoEvents();
             _mlService = new MLService();
-            LoadLatestDashboardRecord();
-            StartChartAnimation();
             SetStatus(_mlService.InitializationStatus);
         }
 
@@ -245,7 +243,7 @@ namespace StudentPerformancePredictor
 
         private void BuildUI()
         {
-            Text = "Student Performance Predictor — анализ успеваемости";
+            Text = "Student Performance Predictor — ML лаборатория";
             Size = new Size(1200, 860);
             MinimumSize = new Size(1000, 700);
             StartPosition = FormStartPosition.CenterScreen;
@@ -321,43 +319,16 @@ namespace StudentPerformancePredictor
 
             string[] pages =
             {
-                "Руководство",
-                "Ввод данных",
-                "Результат",
-                "Аналитика",
-                "История прогнозов",
                 "Эксперименты",
-                "Проверки и мониторинг",
-                "Фактическая оценка",
-                "Веб-интерфейс",
-                "Веб-кабинет"
+                "Проверки и мониторинг"
             };
-            string[] icons = { "🏠", "📋", "📊", "📈", "🗄️", "🧪", "🧭", "🎯", "🌐", "👨‍🏫" };
-            int[] navY = { 120, 166, 212, 258, 304, 382, 420, 458, 496, 558 };
+            string[] icons = { "🧪", "🧭" };
+            int[] navY = { 132, 178 };
 
             pnlSidebar.Controls.Add(new Label
             {
-                Text = "РАБОТА С ПРОГНОЗОМ",
-                Location = new Point(18, 98),
-                Size = new Size(185, 16),
-                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(110, 130, 165),
-                BackColor = Color.Transparent
-            });
-            pnlSidebar.Controls.Add(new Label
-            {
-                Text = "ИССЛЕДОВАНИЕ И СЕРВИСЫ",
-                Location = new Point(18, 358),
-                Size = new Size(190, 16),
-                Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(110, 130, 165),
-                BackColor = Color.Transparent
-            });
-
-            pnlSidebar.Controls.Add(new Label
-            {
-                Text = "КАБИНЕТ ПРЕПОДАВАТЕЛЯ",
-                Location = new Point(18, 538),
+                Text = "ИССЛЕДОВАНИЕ МОДЕЛЕЙ",
+                Location = new Point(18, 110),
                 Size = new Size(190, 16),
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(110, 130, 165),
@@ -393,45 +364,7 @@ namespace StudentPerformancePredictor
                             args.Graphics.FillRectangle(marker, 0, 7, 3, btn.Height - 14);
                     }
                 };
-                btn.Click += async (s, e) =>
-                {
-                    if (idx == 9)
-                    {
-                        if (_teacherWebLaunchInProgress)
-                            return;
-
-                        _teacherWebLaunchInProgress = true;
-                        string originalText = btn.Text;
-                        Color originalForeColor = btn.ForeColor;
-                        Color originalBackColor = btn.BackColor;
-                        Color originalHoverColor = btn.FlatAppearance.MouseOverBackColor;
-
-                        btn.Text = "⏳ Запуск кабинета...";
-                        btn.ForeColor = Color.White;
-                        btn.BackColor = AccentBlue;
-                        btn.FlatAppearance.MouseOverBackColor = ControlPaint.Light(AccentBlue, 0.12f);
-
-                        try
-                        {
-                            string error = await _teacherWebAppLauncher.OpenAsync();
-                            if (!string.IsNullOrEmpty(error))
-                            {
-                                MessageBox.Show(this, error, "Кабинет преподавателя",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                            }
-                        }
-                        finally
-                        {
-                            btn.Text = originalText;
-                            btn.ForeColor = originalForeColor;
-                            btn.BackColor = originalBackColor;
-                            btn.FlatAppearance.MouseOverBackColor = originalHoverColor;
-                            _teacherWebLaunchInProgress = false;
-                        }
-                        return;
-                    }
-                    NavigateTo(idx);
-                };
+                btn.Click += (s, e) => NavigateTo(idx);
                 navButtons[i] = btn;
                 pnlSidebar.Controls.Add(btn);
             }
@@ -484,25 +417,11 @@ namespace StudentPerformancePredictor
             };
             Controls.Add(pnlContent);
 
-            pgGuide = BuildPageGuide();
-            pgInput = BuildPageInput();
-            pgResult = BuildPageResult();
-            pgCharts = BuildPageCharts();
-            pgDatabase = BuildPageDatabase();
             pgModels = BuildPageModels();
             pgModelChecks = BuildPageModelChecks();
-            pgActualEvaluation = BuildPageActualEvaluation();
-            pgWeb = BuildPageWeb();
 
-            pnlContent.Controls.Add(pgGuide);
-            pnlContent.Controls.Add(pgInput);
-            pnlContent.Controls.Add(pgResult);
-            pnlContent.Controls.Add(pgCharts);
-            pnlContent.Controls.Add(pgDatabase);
             pnlContent.Controls.Add(pgModels);
             pnlContent.Controls.Add(pgModelChecks);
-            pnlContent.Controls.Add(pgActualEvaluation);
-            pnlContent.Controls.Add(pgWeb);
 
             NavigateTo(0);
         }
@@ -597,7 +516,7 @@ namespace StudentPerformancePredictor
             var pg = MakePage();
             pg.AutoScroll = true;
             pg.Controls.Add(MakePageHeader("Проверки и мониторинг",
-                "Дополнительные инструменты качества. Каждый запускает отдельную проверку и не заменяет обычный прогноз студента."));
+                "Исследовательские проверки устойчивости, кросс-валидации и фактических ошибок моделей."));
 
             var robustness = MakeCard(new Point(20, 90), new Size(940, 150));
             robustness.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -2797,11 +2716,7 @@ namespace StudentPerformancePredictor
 
         private void NavigateTo(int index)
         {
-            Panel[] pages =
-            {
-                pgGuide, pgInput, pgResult, pgCharts, pgDatabase,
-                pgModels, pgModelChecks, pgActualEvaluation, pgWeb
-            };
+            Panel[] pages = { pgModels, pgModelChecks };
             if (index < 0 || index >= pages.Length) return;
 
             for (int i = 0; i < pages.Length; i++)
@@ -2818,14 +2733,7 @@ namespace StudentPerformancePredictor
                 navButtons[i].Invalidate();
             }
 
-            if (index == 3 && _activePageIndex != 3)
-                StartChartAnimation();
-            else if (index != 3 && _chartAnimationTimer != null)
-                _chartAnimationTimer.Stop();
-
             _activePageIndex = index;
-            if (index == 4) RefreshDatabase();
-            if (index == 7) RefreshActualEvaluation();
         }
 
         private void StartChartAnimation()
