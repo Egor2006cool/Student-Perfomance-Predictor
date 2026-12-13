@@ -65,11 +65,11 @@
             });
         };
 
-        // Wait until Razor-rendered content is laid out before restoring.
-        window.requestAnimationFrame(() => {
-            window.requestAnimationFrame(restore);
-        });
+        // This script is loaded at the end of the document, after Razor content
+        // and styles have been parsed. Restore synchronously before the browser's
+        // first completed paint so the page never visibly jumps to the top.
+        restore();
     }
 
-    window.addEventListener("pageshow", restoreScrollPosition);
+    restoreScrollPosition();
 })();
