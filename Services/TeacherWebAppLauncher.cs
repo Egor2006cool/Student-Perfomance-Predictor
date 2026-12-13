@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace StudentPerformancePredictor.Services
@@ -15,6 +16,81 @@ namespace StudentPerformancePredictor.Services
     {
         private const string WebUrl = "http://127.0.0.1:5080";
         private Process _ownedProcess;
+        private readonly object _logSync = new object();
+        private readonly StringBuilder _processOutput = new StringBuilder();
+        private string _launchLogPath;
+
+        private void ResetLaunchLog(string webDirectory, string arguments)
+        {
+            lock (_logSync)
+            {
+                _processOutput.Clear();
+                try
+                {
+                    string logDirectory = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "StudentPerformancePredictor");
+                    Directory.CreateDirectory(logDirectory);
+                    _launchLogPath = Path.Combine(logDirectory, "WebApp-launch.log");
+                    File.WriteAllText(
+                        _launchLogPath,
+                        "=== Запуск преподавательского веб-кабинета ===" + Environment.NewLine +
+                        "Дата: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + Environment.NewLine +
+                        "Рабочая папка: " + webDirectory + Environment.NewLine +
+                        "Команда: dotnet " + arguments + Environment.NewLine +
+                        "Адрес: " + WebUrl + Environment.NewLine +
+                        "---------------------------------------------" + Environment.NewLine,
+                        Encoding.UTF8);
+                }
+                catch
+                {
+                    _launchLogPath = null;
+                }
+            }
+        }
+
+        private void CaptureProcessOutput(string data, bool isError)
+        {
+            if (data == null)
+                return;
+
+            string line = (isError ? "[stderr] " : "[stdout] ") + data + Environment.NewLine;
+            lock (_logSync)
+            {
+                _processOutput.Append(line);
+                if (!string.IsNullOrEmpty(_launchLogPath))
+                {
+                    try
+                    {
+                        File.AppendAllText(_launchLogPath, line, Encoding.UTF8);
+                    }
+                    catch
+                    {
+                        // Keep the in-memory output even when the log file cannot be written.
+                    }
+                }
+            }
+        }
+
+        private string GetDiagnosticDetails()
+        {
+            lock (_logSync)
+            {
+                string output = _processOutput.ToString().Trim();
+                if (output.Length > 2200)
+                    output = output.Substring(output.Length - 2200);
+
+                string details = string.IsNullOrWhiteSpace(output)
+                    ? "Процесс не вывел диагностический текст."
+                    : output;
+
+                if (!string.IsNullOrWhiteSpace(_launchLogPath))
+                    details += Environment.NewLine + Environment.NewLine +
+                        "Полный журнал: " + _launchLogPath;
+
+                return details;
+            }
+        }
 
         public async Task<string> OpenAsync()
         {
@@ -46,12 +122,25 @@ namespace StudentPerformancePredictor.Services
                     WorkingDirectory = webDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    WindowStyle = ProcessWindowStyle.Hidden
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8,
+                    StandardErrorEncoding = Encoding.UTF8
                 };
 
-                _ownedProcess = Process.Start(startInfo);
-                if (_ownedProcess == null)
-                    return "Не удалось запустить веб-кабинет.";
+                ResetLaunchLog(webDirectory, startInfo.Arguments);
+                _ownedProcess = new Process { StartInfo = startInfo };
+                _ownedProcess.OutputDataReceived += (sender, args) =>
+                    CaptureProcessOutput(args.Data, false);
+                _ownedProcess.ErrorDataReceived += (sender, args) =>
+                    CaptureProcessOutput(args.Data, true);
+
+                if (!_ownedProcess.Start())
+                    return "Не удалось запустить веб-кабинет. " + GetDiagnosticDetails();
+
+                _ownedProcess.BeginOutputReadLine();
+                _ownedProcess.BeginErrorReadLine();
 
                 // A first build can take longer. The UI displays a visible launch state while
                 // this asynchronous wait runs, so the main WinForms window remains responsive.
@@ -65,22 +154,29 @@ namespace StudentPerformancePredictor.Services
 
                     if (_ownedProcess.HasExited)
                     {
+                        _ownedProcess.WaitForExit();
                         int exitCode = _ownedProcess.ExitCode;
+                        string details = GetDiagnosticDetails();
                         StopOwnedProcess();
                         return "Веб-кабинет завершился во время запуска (код " + exitCode +
-                               "). Проверьте, установлен ли .NET 10 SDK и свободен ли порт 5080.";
+                               "). Причина:" + Environment.NewLine + details;
                     }
 
                     await Task.Delay(500);
                 }
 
+                string timeoutDetails = GetDiagnosticDetails();
                 StopOwnedProcess();
-                return "Веб-кабинет не ответил за 45 секунд. Проверьте .NET 10 SDK и порт 5080.";
+                return "Веб-кабинет не ответил за 45 секунд." +
+                       Environment.NewLine + timeoutDetails;
             }
             catch (Exception ex)
             {
+                CaptureProcessOutput(ex.ToString(), true);
+                string details = GetDiagnosticDetails();
                 StopOwnedProcess();
-                return "Не удалось запустить веб-кабинет: " + ex.Message;
+                return "Не удалось запустить веб-кабинет: " + ex.Message +
+                       Environment.NewLine + details;
             }
         }
 
