@@ -17,8 +17,8 @@ namespace StudentPerformance.Web.Services;
 public sealed class AcademicPredictionService
 {
     private readonly MLContext _mlContext;
-    private readonly PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaEngine;
-    private readonly PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestEngine;
+    private PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaEngine = null!;
+    private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestEngine = null!;
     private readonly object _predictionSync = new();
 
     public AcademicPredictionMetrics Metrics { get; }
