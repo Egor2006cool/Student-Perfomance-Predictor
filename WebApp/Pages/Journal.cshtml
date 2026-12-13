@@ -130,6 +130,105 @@ else if (journal is not null)
         </div>
     </section>
 
+
+    <section class="panel journal-prediction-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>ML-прогноз итоговой оценки</h2>
+                <p>Три метода оценивают возможную итоговую оценку по текущим данным журнала и предыдущей академической истории.</p>
+            </div>
+            <span class="status-tag blue">Расчёт без сохранения</span>
+        </div>
+
+        @if (Model.PredictionLoadError is string predictionError)
+        {
+            <div class="notice notice-warning prediction-error">
+                <div class="notice-icon">!</div>
+                <div><strong>Модели прогнозирования временно недоступны</strong><p>@predictionError</p></div>
+            </div>
+        }
+        else if (Model.PredictionMetrics is not null)
+        {
+            <div class="prediction-metrics-grid">
+                <div class="prediction-metric-card">
+                    <strong>Экспертная формула</strong>
+                    <span>R² @Model.PredictionMetrics.ExpertFormula.R2.ToString("0.000")</span>
+                    <small>MAE @Model.PredictionMetrics.ExpertFormula.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.ExpertFormula.RMSE.ToString("0.00")</small>
+                </div>
+                <div class="prediction-metric-card">
+                    <strong>SDCA</strong>
+                    <span>R² @Model.PredictionMetrics.Sdca.R2.ToString("0.000")</span>
+                    <small>MAE @Model.PredictionMetrics.Sdca.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.Sdca.RMSE.ToString("0.00")</small>
+                </div>
+                <div class="prediction-metric-card">
+                    <strong>FastForest</strong>
+                    <span>R² @Model.PredictionMetrics.FastForest.R2.ToString("0.000")</span>
+                    <small>MAE @Model.PredictionMetrics.FastForest.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.FastForest.RMSE.ToString("0.00")</small>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="prediction-table">
+                    <thead>
+                        <tr>
+                            <th>Студент</th>
+                            <th>Посещаемость</th>
+                            <th>Текущий балл</th>
+                            <th>Выполнение</th>
+                            <th>В срок</th>
+                            <th>Предыдущая итоговая</th>
+                            <th>Экспертная формула</th>
+                            <th>SDCA</th>
+                            <th>FastForest</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var input in Model.PredictionInputs)
+                    {
+                        var prediction = Model.Predictions.FirstOrDefault(x => x.StudentId == input.StudentId);
+                        <tr>
+                            <td><strong>@input.FullName</strong></td>
+                            <td>@(input.HasAttendanceData ? input.AttendanceRate.ToString("0.#") + "%" : "—")</td>
+                            <td>@(input.CurrentAverageValue?.ToString("0.00") ?? "—")</td>
+                            <td>@(input.AssignedTasks > 0 ? input.AssignmentCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>@(input.DueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>
+                                @if (input.PreviousFinalGrade.HasValue)
+                                {
+                                    <strong>@input.PreviousFinalGrade.Value.ToString("0.##")</strong>
+                                    <small class="history-source-subtext">@input.PreviousPeriodName</small>
+                                }
+                                else
+                                {
+                                    <span class="muted-text">Нет записи</span>
+                                }
+                            </td>
+                            @if (prediction is not null)
+                            {
+                                <td><strong class="prediction-value">@prediction.ExpertFormulaPrediction.ToString("0.00")</strong></td>
+                                <td><strong class="prediction-value">@prediction.SdcaPrediction.ToString("0.00")</strong></td>
+                                <td><strong class="prediction-value">@prediction.FastForestPrediction.ToString("0.00")</strong></td>
+                            }
+                            else
+                            {
+                                <td colspan="3"><span class="prediction-missing">Недостаточно данных: @input.PredictionBlockReason.</span></td>
+                            }
+                        </tr>
+                    }
+                    @if (Model.PredictionInputs.Count == 0)
+                    {
+                        <tr><td colspan="9" class="empty-cell">В журнале пока нет студентов для прогноза.</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <p class="prediction-footnote">
+                Метрики рассчитаны на отдельной тестовой части синтетической выборки и не являются гарантией точности прогноза для конкретного студента.
+                Реальные записи используются только для расчёта прогноза. Предыдущая итоговая оценка учитывается лишь при наличии записи за период, завершившийся до начала текущего.
+                Прогноз не изменяет текущую среднюю и не сохраняется автоматически.
+            </p>
+        }
+    </section>
+
     <div class="journal-columns">
         <div class="journal-main-column">
             <section class="panel">
