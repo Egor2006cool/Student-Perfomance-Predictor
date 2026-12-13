@@ -20,6 +20,7 @@ public sealed class UsersModel : PageModel
 
     [BindProperty] public string NewUserName { get; set; } = "";
     [BindProperty] public string NewPassword { get; set; } = "";
+    [BindProperty] public string NewUserRole { get; set; } = "Teacher";
     [BindProperty] public int TargetUserId { get; set; }
     [BindProperty] public string ResetPasswordValue { get; set; } = "";
     public string? SuccessMessage { get; private set; }
@@ -30,8 +31,8 @@ public sealed class UsersModel : PageModel
     {
         try
         {
-            var user = _authentication.CreateTeacher(NewUserName, NewPassword);
-            _audit.Record("security.teacher_created", "user", user.Id.ToString(), "Создана учётная запись преподавателя.");
+            var user = _authentication.CreateUser(NewUserName, NewPassword, NewUserRole);
+            _audit.Record("security.user_created", "user", user.Id.ToString(), user.Role == "Administrator" ? "Создана учётная запись администратора." : "Создана учётная запись преподавателя.");
             TempData["UsersNotice"] = "Учётная запись преподавателя создана.";
             return RedirectToPage();
         }
