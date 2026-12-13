@@ -358,9 +358,10 @@ WHERE type = 'table'
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = @"
-SELECT g.Id, g.Code, g.Name, COUNT(DISTINCT m.StudentId)
+SELECT g.Id, g.Code, g.Name, COUNT(DISTINCT s.Id)
 FROM WorkspaceGroups g
 LEFT JOIN WorkspaceGroupMemberships m ON m.GroupId = g.Id
+LEFT JOIN WorkspaceStudents s ON s.Id = m.StudentId AND s.IsArchived = 0
 WHERE g.IsArchived = 0
 GROUP BY g.Id, g.Code, g.Name
 ORDER BY g.Code;";
@@ -552,7 +553,7 @@ ORDER BY c.Name, t.Title;";
         using var command = connection.CreateCommand();
         command.CommandText = @"
 SELECT j.Id, d.Name, g.Code, p.Name || ' · ' || y.Name,
-       COUNT(DISTINCT m.StudentId),
+       COUNT(DISTINCT s.Id),
        CASE WHEN j.SettingsMode = 1 THEN 'Независимые' ELSE 'Общие' END
 FROM WorkspaceJournals j
 JOIN WorkspaceDisciplines d ON d.Id = j.DisciplineId
@@ -560,6 +561,7 @@ JOIN WorkspaceGroups g ON g.Id = j.GroupId
 JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
 JOIN WorkspaceAcademicYears y ON y.Id = p.AcademicYearId
 LEFT JOIN WorkspaceGroupMemberships m ON m.GroupId = j.GroupId AND m.StudyPeriodId = j.StudyPeriodId
+LEFT JOIN WorkspaceStudents s ON s.Id = m.StudentId AND s.IsArchived = 0
 WHERE j.IsArchived = 0
 GROUP BY j.Id, d.Name, g.Code, p.Name, y.Name, j.SettingsMode
 ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
