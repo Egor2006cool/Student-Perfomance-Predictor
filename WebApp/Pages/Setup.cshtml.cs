@@ -45,8 +45,6 @@ public sealed class SetupModel : PageModel
         try
         {
             var user = _authentication.CreateInitialAdministrator(UserName, Password);
-            _audit.Record("auth.initial_admin_created", "user", user.Id.ToString(), "Создана первоначальная учётная запись администратора.");
-
             var claims = new List<Claim>
             {
                 new(ClaimTypes.NameIdentifier, user.Id.ToString()),
@@ -54,10 +52,13 @@ public sealed class SetupModel : PageModel
                 new(ClaimTypes.Role, user.Role)
             };
             var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
+            var principal = new ClaimsPrincipal(identity);
+            HttpContext.User = principal;
             await HttpContext.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
-                new ClaimsPrincipal(identity),
+                principal,
                 new AuthenticationProperties { IsPersistent = false });
+            _audit.Record("auth.initial_admin_created", "user", user.Id.ToString(), "Создана первоначальная учётная запись администратора.");
 
             return RedirectToPage("/Index");
         }
