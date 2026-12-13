@@ -134,7 +134,7 @@ LIMIT 1;";
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = @"
-SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, '')
+SELECT Id, UserName, PasswordHash, Role, IsActive, CreatedAt, COALESCE(LastLoginAt, ''), SecurityStamp
 FROM WorkspaceUsers WHERE Id = @id LIMIT 1;";
         command.Parameters.AddWithValue("@id", userId);
         using var reader = command.ExecuteReader();
@@ -407,7 +407,7 @@ public sealed class WorkspaceUserSummary
     public string Role { get; set; } = "";
     public bool IsActive { get; set; }
     public string CreatedAt { get; set; } = "";
-    public string LastLoginAt { get; set; }
+    public string LastLoginAt { get; set; } = "";
     public string RoleText => Role == "Administrator" ? "Администратор" : "Преподаватель";
 }
 
