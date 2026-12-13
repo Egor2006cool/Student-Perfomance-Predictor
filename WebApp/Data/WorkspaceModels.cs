@@ -195,3 +195,50 @@ public sealed class AttendanceRecordUpdate
     public string StudentId { get; set; } = "";
     public string Status { get; set; } = "";
 }
+
+
+public sealed class HistoryGradeRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public decimal? FinalGrade { get; set; }
+    public string SourceType { get; set; } = "";
+    public string SourceDetails { get; set; } = "";
+    public string RecordedAt { get; set; } = "";
+    public string SourceTypeText => SourceType switch
+    {
+        "journal" => "Учебный журнал",
+        "transcript" => "Ведомость / выписка",
+        "import" => "Перенос из другой системы",
+        "teacher" => "Внесено преподавателем",
+        "other" => "Другой источник",
+        _ => "Источник не указан"
+    };
+}
+
+public sealed class FinalGradeUpdate
+{
+    public string StudentId { get; set; } = "";
+    public decimal? FinalGrade { get; set; }
+    public string SourceType { get; set; } = "teacher";
+    public string SourceDetails { get; set; } = "";
+}
+
+public sealed class PreviousFinalGradeRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public decimal? FinalGrade { get; set; }
+    public string PeriodName { get; set; } = "";
+    public string SourceType { get; set; } = "";
+    public string SourceDetails { get; set; } = "";
+    public string SourceTypeText => SourceType switch
+    {
+        "journal" => "Учебный журнал",
+        "transcript" => "Ведомость / выписка",
+        "import" => "Перенос из другой системы",
+        "teacher" => "Внесено преподавателем",
+        "other" => "Другой источник",
+        _ => ""
+    };
+}
