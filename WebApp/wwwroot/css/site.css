@@ -130,3 +130,19 @@ h1,h2,h3,p{margin-top:0}h1{font-size:29px;letter-spacing:-.04em;margin:4px 0 7px
 .history-source-subtext{display:block;color:var(--muted);font-size:10px;margin-top:3px;max-width:340px;overflow-wrap:anywhere}
 @media(max-width:850px){.history-filter-form{grid-template-columns:1fr 1fr}.history-filter-form .btn{grid-column:1/-1;justify-self:start}}
 @media(max-width:650px){.history-filter-form{grid-template-columns:1fr}.history-filter-form .btn{grid-column:auto}.history-form-footer{align-items:stretch;flex-direction:column}.previous-grade-panel .panel-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* ML predictions in the journal */
+.journal-prediction-panel{margin-bottom:16px}
+.prediction-metrics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 18px 15px}
+.prediction-metric-card{min-width:0;border:1px solid #2a3d5a;background:#14233b;border-radius:10px;padding:12px 13px;display:grid;gap:4px}
+.prediction-metric-card strong{font-size:11px;color:#eaf1ff}
+.prediction-metric-card span{font-size:16px;font-weight:800;color:#a8c5ff}
+.prediction-metric-card small{font-size:9px;color:var(--muted)}
+.prediction-table{min-width:1100px}
+.prediction-table th,.prediction-table td{padding:9px 10px}
+.prediction-value{font-size:13px!important;color:#a8c5ff!important;white-space:nowrap}
+.prediction-missing{font-size:10px;color:#e9c27e}
+.prediction-footnote{font-size:10px;line-height:1.55;padding:12px 18px 16px;color:var(--muted2)}
+.prediction-error{margin:0 18px 16px}
+@media(max-width:850px){.prediction-metrics-grid{grid-template-columns:1fr}}
