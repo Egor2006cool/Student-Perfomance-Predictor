@@ -1,14 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class AttendanceModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly WorkspaceAuditService _audit;
 
-    public AttendanceModel(WorkspaceDb db) => _db = db;
+    public AttendanceModel(WorkspaceDb db, WorkspaceAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public JournalDetailHeader? Journal { get; private set; }
     public List<AttendanceSessionRow> Sessions { get; private set; } = new();
@@ -41,6 +47,7 @@ public sealed class AttendanceModel : PageModel
                 SessionInput.SessionType,
                 SessionInput.Topic);
 
+            _audit.Record("attendance.session_created", "journal_session", sessionId.ToString(), "Создано занятие в журнале.");
             TempData["AttendanceNotice"] = "Занятие создано. Теперь отметьте посещаемость студентов.";
             return RedirectToPage(new { id, sessionId });
         }
@@ -62,6 +69,7 @@ public sealed class AttendanceModel : PageModel
             }).ToList();
 
             _db.SaveAttendance(id, SelectedSessionId, updates);
+            _audit.Record("attendance.records_saved", "journal_session", SelectedSessionId.ToString(), "Сохранены отметки посещаемости студентов.");
             TempData["AttendanceNotice"] = "Посещаемость сохранена.";
         }
         catch (Exception ex)
