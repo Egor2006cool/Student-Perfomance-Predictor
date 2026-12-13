@@ -154,6 +154,51 @@ public sealed class JournalModel : PageModel
     }
 
 
+    public IActionResult OnPostSaveForecastSnapshot(int id)
+    {
+        try
+        {
+            if (_db.GetJournal(id) is null)
+                return NotFound();
+
+            var predictor = _services.GetRequiredService<AcademicPredictionService>();
+            var inputs = _db.GetJournalPredictionInputs(id)
+                .Where(x => x.CanPredict)
+                .ToList();
+
+            if (inputs.Count == 0)
+                throw new InvalidOperationException("Пока нет студентов с достаточными данными для сохранения прогноза.");
+
+            var rows = inputs.Select(input =>
+            {
+                var prediction = predictor.Predict(input);
+                return new ForecastSnapshotWriteRow
+                {
+                    StudentId = input.StudentId,
+                    AttendanceRate = input.AttendanceRate,
+                    CurrentAverageGrade = input.CurrentAverageValue!.Value,
+                    AssignmentCompletionRate = input.AssignmentCompletionRate,
+                    OnTimeCompletionRate = input.OnTimeCompletionRate,
+                    PreviousFinalGrade = input.PreviousFinalGrade,
+                    ExpertFormulaPrediction = prediction.ExpertFormulaPrediction,
+                    SdcaPrediction = prediction.SdcaPrediction,
+                    FastForestPrediction = prediction.FastForestPrediction
+                };
+            }).ToList();
+
+            int saved = _db.SaveForecastSnapshot(id, rows);
+            _audit.Record("forecast.snapshot_saved", "journal", id.ToString(),
+                "Сохранён снимок прогнозов для студентов журнала.");
+            TempData["JournalNotice"] = $"В историю сохранено прогнозов: {saved}.";
+        }
+        catch (Exception ex)
+        {
+            TempData["JournalError"] = ex.Message;
+        }
+
+        return RedirectToPage(new { id });
+    }
+
     private void LoadPredictions(int journalId)
     {
         PredictionInputs = _db.GetJournalPredictionInputs(journalId);
