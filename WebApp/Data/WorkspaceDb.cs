@@ -1338,6 +1338,7 @@ WHERE Id = @assignment AND JournalId = @journal
 SELECT s.Id, s.SessionDate, s.SessionType, s.Topic,
        (SELECT COUNT(*)
         FROM WorkspaceGroupMemberships m
+        JOIN WorkspaceStudents st ON st.Id = m.StudentId AND st.IsArchived = 0
         JOIN WorkspaceJournals j ON j.GroupId = m.GroupId AND j.StudyPeriodId = m.StudyPeriodId
         WHERE j.Id = s.JournalId) AS TotalStudents,
        COUNT(a.StudentId) AS MarkedCount,
