@@ -1,14 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class PeriodsModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly WorkspaceAuditService _audit;
 
-    public PeriodsModel(WorkspaceDb db) => _db = db;
+    public PeriodsModel(WorkspaceDb db, WorkspaceAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public DashboardSummary Summary { get; private set; } = new();
     public List<YearRow> Years { get; private set; } = new();
@@ -39,6 +45,7 @@ public sealed class PeriodsModel : PageModel
         {
             _db.CreateAcademicYear(YearName, YearStart, YearEnd);
             var createdYearId = _db.GetYears().OrderByDescending(x => x.Id).FirstOrDefault()?.Id;
+            _audit.Record("academic_year.created", "academic_year", createdYearId?.ToString(), "Создан учебный год.");
             TempData["Success"] = "Учебный год создан.";
             return RedirectToPage(new { academicYearId = createdYearId });
         }
@@ -60,6 +67,7 @@ public sealed class PeriodsModel : PageModel
         try
         {
             _db.CreateStudyPeriod(AcademicYearId, PeriodName, PeriodStart, PeriodEnd);
+            _audit.Record("study_period.created", "academic_year", AcademicYearId.ToString(), "Создан учебный период.");
             TempData["Success"] = "Учебный период создан.";
             return RedirectToPage(new { academicYearId = AcademicYearId });
         }
