@@ -1,0 +1,178 @@
+@page "{id:int}"
+@model AttendanceModel
+@{
+    ViewData["Title"] = "Посещаемость";
+    ViewData["Section"] = "Посещаемость";
+    var journal = Model.Journal;
+}
+<div class="page-title-row journal-title-row">
+    <div>
+        <div class="eyebrow">УЧЁТ ПОСЕЩАЕМОСТИ</div>
+        <h1>Посещаемость</h1>
+        <p>@journal?.DisciplineName · группа <strong>@journal?.GroupCode</strong> · @journal?.PeriodName</p>
+    </div>
+    <a class="btn btn-secondary" asp-page="/Journal" asp-route-id="@journal?.Id">← Вернуться в журнал</a>
+</div>
+
+@if (TempData["AttendanceNotice"] is string notice)
+{
+    <div class="notice notice-success"><div class="notice-icon">✓</div><div><strong>@notice</strong></div></div>
+}
+@if (TempData["AttendanceError"] is string error)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось выполнить действие</strong><p>@error</p></div></div>
+}
+@if (Model.LoadError is not null)
+{
+    <div class="notice notice-warning"><div class="notice-icon">!</div><div><strong>Не удалось загрузить посещаемость</strong><p>@Model.LoadError</p></div></div>
+}
+else if (journal is not null)
+{
+    <div class="attendance-intro">
+        <div>
+            <strong>@Model.Students.Count студентов в списке</strong>
+            <p>Создавайте занятие для каждого учебного дня и отмечайте статус каждого студента.</p>
+        </div>
+        <span class="status-tag blue">Посещаемость хранится отдельно от оценок</span>
+    </div>
+
+    <section class="panel attendance-create-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Добавить занятие</h2>
+                <p>Дата должна находиться внутри выбранного учебного периода.</p>
+            </div>
+        </div>
+        <form method="post" asp-page-handler="CreateSession" asp-route-id="@journal.Id" class="attendance-create-form">
+            <div class="form-field">
+                <label for="session-date">Дата занятия</label>
+                <input id="session-date" type="date" name="SessionInput.SessionDate" value="@Model.SessionInput.SessionDate.ToString("yyyy-MM-dd")" required />
+            </div>
+            <div class="form-field">
+                <label for="session-type">Тип занятия</label>
+                <select id="session-type" name="SessionInput.SessionType" required>
+                    <option value="Лекция">Лекция</option>
+                    <option value="Практическое занятие" selected>Практическое занятие</option>
+                    <option value="Лабораторная работа">Лабораторная работа</option>
+                    <option value="Семинар">Семинар</option>
+                    <option value="Консультация">Консультация</option>
+                    <option value="Другое">Другое</option>
+                </select>
+            </div>
+            <div class="form-field attendance-topic-field">
+                <label for="session-topic">Тема занятия (необязательно)</label>
+                <input id="session-topic" type="text" name="SessionInput.Topic" maxlength="250" placeholder="Например, Практика по теме 3" />
+            </div>
+            <button class="btn btn-primary" type="submit">Создать занятие</button>
+        </form>
+    </section>
+
+    <section class="panel attendance-sessions-panel">
+        <div class="panel-heading">
+            <div>
+                <h2>Занятия журнала</h2>
+                <p>Выберите занятие, чтобы заполнить или изменить отметки.</p>
+            </div>
+            <span class="page-count">@Model.Sessions.Count занятий</span>
+        </div>
+        @if (Model.Sessions.Count == 0)
+        {
+            <div class="empty-state">Занятий пока нет. Создайте первое занятие выше.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="attendance-session-table">
+                    <thead>
+                        <tr><th>Дата</th><th>Тип занятия</th><th>Тема</th><th>Отмечено</th><th>Присутствовали</th><th>Отсутствовали</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var session in Model.Sessions)
+                    {
+                        <tr class="@(Model.SelectedSessionId == session.Id ? "selected-row" : "")">
+                            <td><strong>@DateTime.ParseExact(session.SessionDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("dd.MM.yyyy")</strong></td>
+                            <td>@session.SessionType</td>
+                            <td>@(string.IsNullOrWhiteSpace(session.Topic) ? "—" : session.Topic)</td>
+                            <td>@session.MarkedCount / @session.TotalStudents</td>
+                            <td><span class="attendance-count present">@session.PresentCount</span></td>
+                            <td><span class="attendance-count absent">@session.AbsentCount</span></td>
+                            <td><a class="table-action" asp-page="/Attendance" asp-route-id="@journal.Id" asp-route-sessionId="@session.Id">Отметить →</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+
+    @if (Model.SelectedSession is not null)
+    {
+        <section class="panel attendance-mark-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Отметки за @DateTime.ParseExact(Model.SelectedSession.SessionDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).ToString("dd.MM.yyyy")</h2>
+                    <p>@Model.SelectedSession.SessionType@(string.IsNullOrWhiteSpace(Model.SelectedSession.Topic) ? "" : " · " + Model.SelectedSession.Topic)</p>
+                </div>
+                <span class="page-count">@Model.SelectedAttendance.Count студентов</span>
+            </div>
+            @if (Model.SelectedAttendance.Count == 0)
+            {
+                <div class="empty-state">В группе нет активных студентов за этот учебный период.</div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="SaveAttendance" asp-route-id="@journal.Id" class="attendance-save-form">
+                    <input type="hidden" name="SelectedSessionId" value="@Model.SelectedSession.Id" />
+                    <div class="attendance-toolbar">
+                        <span class="form-hint">Укажите статус для каждого студента. Неотмеченные строки не будут сохранены.</span>
+                        <button class="btn btn-small btn-secondary" id="mark-all-present" type="button">Отметить всех присутствующими</button>
+                    </div>
+                    <div class="table-wrap">
+                        <table class="attendance-student-table">
+                            <thead><tr><th>Студент</th><th>Статус посещения</th></tr></thead>
+                            <tbody>
+                            @for (int i = 0; i < Model.SelectedAttendance.Count; i++)
+                            {
+                                var student = Model.SelectedAttendance[i];
+                                <tr>
+                                    <td>
+                                        <strong>@student.FullName</strong>
+                                        <input type="hidden" name="Records[@i].StudentId" value="@student.StudentId" />
+                                    </td>
+                                    <td>
+                                        <select class="attendance-select" name="Records[@i].Status" required>
+                                            <option value="" selected="@(string.IsNullOrEmpty(student.Status))">Не отмечено</option>
+                                            <option value="present" selected="@(student.Status == "present")">Присутствовал</option>
+                                            <option value="absent" selected="@(student.Status == "absent")">Отсутствовал</option>
+                                            <option value="late" selected="@(student.Status == "late")">Опоздал</option>
+                                            <option value="excused" selected="@(student.Status == "excused")">Уважительная причина</option>
+                                        </select>
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="attendance-save-row">
+                        <span class="form-hint">После сохранения отметки можно изменить, открыв это занятие снова.</span>
+                        <button class="btn btn-primary" type="submit">Сохранить посещаемость</button>
+                    </div>
+                </form>
+            }
+        </section>
+    }
+}
+
+@section Scripts {
+<script>
+(() => {
+    const button = document.getElementById('mark-all-present');
+    if (!button) return;
+    button.addEventListener('click', () => {
+        document.querySelectorAll('.attendance-select').forEach(select => {
+            select.value = 'present';
+        });
+    });
+})();
+</script>
+}
