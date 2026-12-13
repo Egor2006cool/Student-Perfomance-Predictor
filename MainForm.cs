@@ -136,6 +136,7 @@ namespace StudentPerformancePredictor
         private Label lblWebStatus, lblWebAddress;
         private Button btnWebStart, btnWebOpen, btnWebStop;
         private readonly TeacherWebAppLauncher _teacherWebAppLauncher = new TeacherWebAppLauncher();
+        private bool _teacherWebLaunchInProgress;
 
         public MainForm()
         {
@@ -396,7 +397,20 @@ namespace StudentPerformancePredictor
                 {
                     if (idx == 9)
                     {
-                        btn.Enabled = false;
+                        if (_teacherWebLaunchInProgress)
+                            return;
+
+                        _teacherWebLaunchInProgress = true;
+                        string originalText = btn.Text;
+                        Color originalForeColor = btn.ForeColor;
+                        Color originalBackColor = btn.BackColor;
+                        Color originalHoverColor = btn.FlatAppearance.MouseOverBackColor;
+
+                        btn.Text = "⏳ Запуск кабинета...";
+                        btn.ForeColor = Color.White;
+                        btn.BackColor = AccentBlue;
+                        btn.FlatAppearance.MouseOverBackColor = ControlPaint.Light(AccentBlue, 0.12f);
+
                         try
                         {
                             string error = await _teacherWebAppLauncher.OpenAsync();
@@ -408,7 +422,11 @@ namespace StudentPerformancePredictor
                         }
                         finally
                         {
-                            btn.Enabled = true;
+                            btn.Text = originalText;
+                            btn.ForeColor = originalForeColor;
+                            btn.BackColor = originalBackColor;
+                            btn.FlatAppearance.MouseOverBackColor = originalHoverColor;
+                            _teacherWebLaunchInProgress = false;
                         }
                         return;
                     }
