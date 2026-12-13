@@ -10,12 +10,14 @@ public sealed class JournalModel : PageModel
     private readonly WorkspaceDb _db;
     private readonly IServiceProvider _services;
     private readonly WorkspaceAuditService _audit;
+    private readonly AcademicRecommendationService _recommendations;
 
-    public JournalModel(WorkspaceDb db, IServiceProvider services, WorkspaceAuditService audit)
+    public JournalModel(WorkspaceDb db, IServiceProvider services, WorkspaceAuditService audit, AcademicRecommendationService recommendations)
     {
         _db = db;
         _services = services;
         _audit = audit;
+        _recommendations = recommendations;
     }
 
     public JournalDetailHeader? Journal { get; private set; }
@@ -24,6 +26,7 @@ public sealed class JournalModel : PageModel
     public List<PreviousFinalGradeRow> PreviousFinalGrades { get; private set; } = new();
     public List<JournalPredictionInputRow> PredictionInputs { get; private set; } = new();
     public List<AcademicPredictionRow> Predictions { get; private set; } = new();
+    public Dictionary<string, List<AcademicRecommendationRow>> RecommendationsByStudent { get; private set; } = new(StringComparer.Ordinal);
     public AcademicPredictionMetrics? PredictionMetrics { get; private set; }
     public string? PredictionLoadError { get; private set; }
     public List<CategoryWeightRow> CategoryWeightsForView { get; private set; } = new();
@@ -202,6 +205,10 @@ public sealed class JournalModel : PageModel
     private void LoadPredictions(int journalId)
     {
         PredictionInputs = _db.GetJournalPredictionInputs(journalId);
+        RecommendationsByStudent = PredictionInputs.ToDictionary(
+            x => x.StudentId,
+            x => _recommendations.Build(x),
+            StringComparer.Ordinal);
 
         try
         {
