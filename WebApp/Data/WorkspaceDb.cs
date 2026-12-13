@@ -1543,30 +1543,19 @@ VALUES(@batch, @journal, @student, @template, @category, @title, @description, @
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
 
-        string periodStart;
-        string periodEnd;
         using (var taskCheck = connection.CreateCommand())
         {
             taskCheck.Transaction = transaction;
-            taskCheck.CommandText = @"
-SELECT p.StartDate, p.EndDate
-FROM WorkspaceAssignedTasks a
-JOIN WorkspaceJournals j ON j.Id = a.JournalId
-JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
-WHERE a.Id = @task AND a.JournalId = @journal AND j.IsArchived = 0;";
+            taskCheck.CommandText = "SELECT COUNT(*) FROM WorkspaceAssignedTasks WHERE Id = @task AND JournalId = @journal;";
             taskCheck.Parameters.AddWithValue("@task", assignedTaskId);
             taskCheck.Parameters.AddWithValue("@journal", journalId);
-            using var reader = taskCheck.ExecuteReader();
-            if (!reader.Read())
-                throw new InvalidOperationException("Задание не найдено в выбранном журнале или журнал архивирован.");
-            periodStart = reader.GetString(0);
-            periodEnd = reader.GetString(1);
+            if (Convert.ToInt32(taskCheck.ExecuteScalar()) != 1)
+                throw new InvalidOperationException("Задание не найдено в выбранном журнале.");
         }
 
+        // A submission may legitimately arrive after the academic period ends.
+        // Keep the real submission date so the on-time metric can classify it as late.
         string submittedDate = submittedAt.ToString("yyyy-MM-dd");
-        if (string.CompareOrdinal(submittedDate, periodStart) < 0
-            || string.CompareOrdinal(submittedDate, periodEnd) > 0)
-            throw new InvalidOperationException("Дата сдачи должна находиться внутри учебного периода.");
 
         int nextNumber;
         using (var number = connection.CreateCommand())
