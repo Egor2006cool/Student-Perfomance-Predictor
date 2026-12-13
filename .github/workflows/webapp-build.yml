@@ -16,6 +16,11 @@ on:
     paths:
       - "WebApp/**"
       - "StudentPerformancePredictor.sln"
+      - "StudentPerformancePredictor.csproj"
+      - "packages.config"
+      - "MainForm.cs"
+      - "Services/**"
+      - "Models/**"
       - ".github/workflows/webapp-build.yml"
 
 jobs:
