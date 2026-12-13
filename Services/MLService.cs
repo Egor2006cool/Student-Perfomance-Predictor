@@ -4,6 +4,7 @@ using System.IO;
 using Microsoft.ML;
 using Microsoft.ML.Data;
 using Microsoft.ML.Trainers;
+using Microsoft.ML.Trainers.FastTree;
 using StudentPerformancePredictor.Models;
 
 namespace StudentPerformancePredictor.Services
