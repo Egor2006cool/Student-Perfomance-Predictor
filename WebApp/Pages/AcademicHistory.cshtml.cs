@@ -1,14 +1,20 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
 
 namespace StudentPerformance.Web.Pages;
 
 public sealed class AcademicHistoryModel : PageModel
 {
     private readonly WorkspaceDb _db;
+    private readonly WorkspaceAuditService _audit;
 
-    public AcademicHistoryModel(WorkspaceDb db) => _db = db;
+    public AcademicHistoryModel(WorkspaceDb db, WorkspaceAuditService audit)
+    {
+        _db = db;
+        _audit = audit;
+    }
 
     public List<PeriodRow> Periods { get; private set; } = new();
     public List<DisciplineRow> Disciplines { get; private set; } = new();
@@ -40,6 +46,7 @@ public sealed class AcademicHistoryModel : PageModel
             }).ToList();
 
             _db.SaveFinalGrades(periodId, disciplineId, updates);
+            _audit.Record("academic_history.final_grades_saved", "study_period", periodId.ToString(), "Сохранены итоговые оценки по дисциплине " + disciplineId + ".");
             TempData["HistoryNotice"] = "Итоговые оценки сохранены. В следующих учебных периодах они будут доступны как предыдущие оценки этих студентов по данной дисциплине.";
         }
         catch (Exception ex)
