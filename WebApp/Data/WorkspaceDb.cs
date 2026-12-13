@@ -256,6 +256,29 @@ CREATE TABLE IF NOT EXISTS WorkspaceStudentFinalGrades (
 );
 CREATE INDEX IF NOT EXISTS IX_WorkspaceStudentFinalGrades_DisciplinePeriod
     ON WorkspaceStudentFinalGrades(DisciplineId, StudyPeriodId, StudentId);
+
+CREATE TABLE IF NOT EXISTS WorkspaceForecastSnapshots (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    SnapshotBatchId TEXT NOT NULL,
+    JournalId INTEGER NOT NULL,
+    StudentId TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL,
+    AttendanceRate REAL NOT NULL,
+    CurrentAverageGrade REAL NOT NULL,
+    AssignmentCompletionRate REAL NOT NULL,
+    OnTimeCompletionRate REAL NOT NULL,
+    PreviousFinalGrade REAL NULL,
+    ExpertFormulaPrediction REAL NOT NULL,
+    SdcaPrediction REAL NOT NULL,
+    FastForestPrediction REAL NOT NULL,
+    FOREIGN KEY(JournalId) REFERENCES WorkspaceJournals(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudentId) REFERENCES WorkspaceStudents(Id) ON DELETE RESTRICT,
+    UNIQUE(SnapshotBatchId, StudentId)
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceForecastSnapshots_Journal
+    ON WorkspaceForecastSnapshots(JournalId, CreatedAt DESC);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceForecastSnapshots_Student
+    ON WorkspaceForecastSnapshots(StudentId, Id DESC);
 ";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -290,10 +313,10 @@ WHERE type = 'table'
     'WorkspaceSharedCategoryWeights', 'WorkspaceJournalCategoryWeights',
     'WorkspaceAssignedTasks', 'WorkspaceTaskAttempts',
     'WorkspaceJournalSessions', 'WorkspaceAttendanceRecords',
-    'WorkspaceStudentFinalGrades'
+    'WorkspaceStudentFinalGrades', 'WorkspaceForecastSnapshots'
   );";
             var found = Convert.ToInt32(command.ExecuteScalar());
-            status.Ready = found == 16;
+            status.Ready = found == 17;
             status.Message = status.Ready
                 ? "Подключена существующая учебная база данных."
                 : "В учебной базе отсутствует часть необходимых таблиц.";
@@ -1849,5 +1872,143 @@ ORDER BY s.FullName;";
         }
         return rows;
     }
+
+
+    public int SaveForecastSnapshot(int journalId, IReadOnlyList<ForecastSnapshotWriteRow> rows)
+    {
+        if (journalId <= 0) throw new ArgumentOutOfRangeException(nameof(journalId));
+        if (rows is null || rows.Count == 0)
+            throw new InvalidOperationException("Нет доступных прогнозов для сохранения.");
+
+        var journal = GetJournal(journalId);
+        if (journal is null)
+            throw new InvalidOperationException("Учебный журнал не найден.");
+
+        var seenStudents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var row in rows)
+        {
+            if (row is null || string.IsNullOrWhiteSpace(row.StudentId) || !seenStudents.Add(row.StudentId))
+                throw new InvalidOperationException("Список прогнозов содержит пустого или повторяющегося студента.");
+            if (!IsFinite(row.AttendanceRate) || row.AttendanceRate < 0f || row.AttendanceRate > 100f
+                || !IsFinite(row.AssignmentCompletionRate) || row.AssignmentCompletionRate < 0f || row.AssignmentCompletionRate > 100f
+                || !IsFinite(row.OnTimeCompletionRate) || row.OnTimeCompletionRate < 0f || row.OnTimeCompletionRate > 100f)
+                throw new InvalidOperationException("Показатели посещаемости и выполнения должны находиться в диапазоне от 0 до 100.");
+            if (row.CurrentAverageGrade < 0m || row.CurrentAverageGrade > 10m
+                || (row.PreviousFinalGrade.HasValue && (row.PreviousFinalGrade.Value < 0m || row.PreviousFinalGrade.Value > 10m)))
+                throw new InvalidOperationException("Текущая и предыдущая оценки должны находиться в диапазоне от 0 до 10.");
+            if (!IsValidGradePrediction(row.ExpertFormulaPrediction)
+                || !IsValidGradePrediction(row.SdcaPrediction)
+                || !IsValidGradePrediction(row.FastForestPrediction))
+                throw new InvalidOperationException("Каждый прогноз должен находиться в диапазоне от 0 до 10.");
+        }
+
+        string batchId = Guid.NewGuid().ToString("N");
+        string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        int inserted = 0;
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        foreach (var row in rows)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = @"
+INSERT INTO WorkspaceForecastSnapshots
+(SnapshotBatchId, JournalId, StudentId, CreatedAt, AttendanceRate, CurrentAverageGrade,
+ AssignmentCompletionRate, OnTimeCompletionRate, PreviousFinalGrade,
+ ExpertFormulaPrediction, SdcaPrediction, FastForestPrediction)
+SELECT @batch, @journal, @student, @created, @attendance, @average,
+       @completion, @onTime, @previous, @expert, @sdca, @forest
+WHERE EXISTS (
+    SELECT 1
+    FROM WorkspaceJournals j
+    JOIN WorkspaceGroupMemberships m
+      ON m.GroupId = j.GroupId AND m.StudyPeriodId = j.StudyPeriodId
+    JOIN WorkspaceStudents s ON s.Id = m.StudentId
+    WHERE j.Id = @journal AND j.IsArchived = 0
+      AND s.IsArchived = 0 AND m.StudentId = @student
+);";
+            command.Parameters.AddWithValue("@batch", batchId);
+            command.Parameters.AddWithValue("@journal", journalId);
+            command.Parameters.AddWithValue("@student", row.StudentId);
+            command.Parameters.AddWithValue("@created", createdAt);
+            command.Parameters.AddWithValue("@attendance", row.AttendanceRate);
+            command.Parameters.AddWithValue("@average", Convert.ToDouble(row.CurrentAverageGrade, CultureInfo.InvariantCulture));
+            command.Parameters.AddWithValue("@completion", row.AssignmentCompletionRate);
+            command.Parameters.AddWithValue("@onTime", row.OnTimeCompletionRate);
+            command.Parameters.AddWithValue("@previous", row.PreviousFinalGrade.HasValue
+                ? (object)Convert.ToDouble(row.PreviousFinalGrade.Value, CultureInfo.InvariantCulture)
+                : DBNull.Value);
+            command.Parameters.AddWithValue("@expert", row.ExpertFormulaPrediction);
+            command.Parameters.AddWithValue("@sdca", row.SdcaPrediction);
+            command.Parameters.AddWithValue("@forest", row.FastForestPrediction);
+            int affected = command.ExecuteNonQuery();
+            if (affected != 1)
+                throw new InvalidOperationException("Состав группы изменился. Обновите журнал и повторите сохранение прогнозов.");
+            inserted += affected;
+        }
+
+        transaction.Commit();
+        return inserted;
+    }
+
+    public List<ForecastSnapshotHistoryRow> GetForecastSnapshotHistory()
+    {
+        var rows = new List<ForecastSnapshotHistoryRow>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT f.Id, f.SnapshotBatchId, f.CreatedAt, f.JournalId, f.StudentId,
+       s.FullName, d.Name, g.Code, p.Name || ' · ' || y.Name,
+       f.AttendanceRate, f.CurrentAverageGrade, f.AssignmentCompletionRate,
+       f.OnTimeCompletionRate, f.PreviousFinalGrade,
+       f.ExpertFormulaPrediction, f.SdcaPrediction, f.FastForestPrediction,
+       final.FinalGrade
+FROM WorkspaceForecastSnapshots f
+JOIN WorkspaceJournals j ON j.Id = f.JournalId
+JOIN WorkspaceStudents s ON s.Id = f.StudentId
+JOIN WorkspaceDisciplines d ON d.Id = j.DisciplineId
+JOIN WorkspaceGroups g ON g.Id = j.GroupId
+JOIN WorkspaceStudyPeriods p ON p.Id = j.StudyPeriodId
+JOIN WorkspaceAcademicYears y ON y.Id = p.AcademicYearId
+LEFT JOIN WorkspaceStudentFinalGrades final
+       ON final.StudentId = f.StudentId
+      AND final.DisciplineId = j.DisciplineId
+      AND final.StudyPeriodId = j.StudyPeriodId
+ORDER BY f.CreatedAt DESC, f.SnapshotBatchId DESC, s.FullName COLLATE NOCASE;";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new ForecastSnapshotHistoryRow
+            {
+                Id = reader.GetInt32(0),
+                SnapshotBatchId = reader.GetString(1),
+                CreatedAt = reader.GetString(2),
+                JournalId = reader.GetInt32(3),
+                StudentId = reader.GetString(4),
+                StudentName = reader.GetString(5),
+                DisciplineName = reader.GetString(6),
+                GroupCode = reader.GetString(7),
+                PeriodName = reader.GetString(8),
+                AttendanceRate = Convert.ToSingle(reader.GetDouble(9), CultureInfo.InvariantCulture),
+                CurrentAverageGrade = Convert.ToDecimal(reader.GetDouble(10), CultureInfo.InvariantCulture),
+                AssignmentCompletionRate = Convert.ToSingle(reader.GetDouble(11), CultureInfo.InvariantCulture),
+                OnTimeCompletionRate = Convert.ToSingle(reader.GetDouble(12), CultureInfo.InvariantCulture),
+                PreviousFinalGrade = reader.IsDBNull(13) ? null : Convert.ToDecimal(reader.GetDouble(13), CultureInfo.InvariantCulture),
+                ExpertFormulaPrediction = Convert.ToSingle(reader.GetDouble(14), CultureInfo.InvariantCulture),
+                SdcaPrediction = Convert.ToSingle(reader.GetDouble(15), CultureInfo.InvariantCulture),
+                FastForestPrediction = Convert.ToSingle(reader.GetDouble(16), CultureInfo.InvariantCulture),
+                ActualFinalGrade = reader.IsDBNull(17) ? null : Convert.ToDecimal(reader.GetDouble(17), CultureInfo.InvariantCulture)
+            });
+        }
+        return rows;
+    }
+
+    private static bool IsFinite(float value)
+        => !float.IsNaN(value) && !float.IsInfinity(value);
+
+    private static bool IsValidGradePrediction(float value)
+        => IsFinite(value) && value >= 0f && value <= 10f;
+
 
 }
