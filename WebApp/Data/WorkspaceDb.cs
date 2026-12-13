@@ -239,6 +239,23 @@ CREATE TABLE IF NOT EXISTS WorkspaceAttendanceRecords (
 );
 CREATE INDEX IF NOT EXISTS IX_WorkspaceAttendanceRecords_Student
     ON WorkspaceAttendanceRecords(StudentId, SessionId);
+
+CREATE TABLE IF NOT EXISTS WorkspaceStudentFinalGrades (
+    Id INTEGER PRIMARY KEY AUTOINCREMENT,
+    StudentId TEXT NOT NULL,
+    DisciplineId INTEGER NOT NULL,
+    StudyPeriodId INTEGER NOT NULL,
+    FinalGrade REAL NOT NULL CHECK(FinalGrade >= 0 AND FinalGrade <= 10),
+    SourceType TEXT NOT NULL CHECK(SourceType IN ('journal', 'transcript', 'import', 'teacher', 'other')),
+    SourceDetails TEXT NOT NULL DEFAULT '',
+    RecordedAt TEXT NOT NULL,
+    UNIQUE(StudentId, DisciplineId, StudyPeriodId),
+    FOREIGN KEY(StudentId) REFERENCES WorkspaceStudents(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(DisciplineId) REFERENCES WorkspaceDisciplines(Id) ON DELETE RESTRICT,
+    FOREIGN KEY(StudyPeriodId) REFERENCES WorkspaceStudyPeriods(Id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceStudentFinalGrades_Lookup
+    ON WorkspaceStudentFinalGrades(StudentId, DisciplineId, StudyPeriodId);
 ";
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -272,10 +289,11 @@ WHERE type = 'table'
     'WorkspaceCategories', 'WorkspaceTaskTemplates', 'WorkspaceJournals',
     'WorkspaceSharedCategoryWeights', 'WorkspaceJournalCategoryWeights',
     'WorkspaceAssignedTasks', 'WorkspaceTaskAttempts',
-    'WorkspaceJournalSessions', 'WorkspaceAttendanceRecords'
+    'WorkspaceJournalSessions', 'WorkspaceAttendanceRecords',
+    'WorkspaceStudentFinalGrades'
   );";
             var found = Convert.ToInt32(command.ExecuteScalar());
-            status.Ready = found == 15;
+            status.Ready = found == 16;
             status.Message = status.Ready
                 ? "Подключена существующая учебная база данных."
                 : "В учебной базе отсутствует часть необходимых таблиц.";
@@ -1542,6 +1560,196 @@ WHERE SessionId = @session AND StudentId = @student;";
         }
 
         transaction.Commit();
+    }
+
+
+    public List<HistoryGradeRow> GetHistoryStudents(int studyPeriodId, int disciplineId)
+    {
+        var rows = new List<HistoryGradeRow>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT s.Id, s.FullName, g.FinalGrade, COALESCE(g.SourceType, ''),
+       COALESCE(g.SourceDetails, ''), COALESCE(g.RecordedAt, '')
+FROM WorkspaceGroupMemberships m
+JOIN WorkspaceStudents s ON s.Id = m.StudentId
+LEFT JOIN WorkspaceStudentFinalGrades g
+       ON g.StudentId = s.Id
+      AND g.DisciplineId = @discipline
+      AND g.StudyPeriodId = m.StudyPeriodId
+WHERE m.StudyPeriodId = @period
+  AND s.IsArchived = 0
+ORDER BY s.FullName;";
+        command.Parameters.AddWithValue("@period", studyPeriodId);
+        command.Parameters.AddWithValue("@discipline", disciplineId);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new HistoryGradeRow
+            {
+                StudentId = reader.GetString(0),
+                FullName = reader.GetString(1),
+                FinalGrade = reader.IsDBNull(2) ? null : Convert.ToDecimal(reader.GetDouble(2)),
+                SourceType = reader.GetString(3),
+                SourceDetails = reader.GetString(4),
+                RecordedAt = reader.GetString(5)
+            });
+        }
+        return rows;
+    }
+
+    public void SaveFinalGrades(int studyPeriodId, int disciplineId, IReadOnlyList<FinalGradeUpdate> records)
+    {
+        if (records is null || records.Count == 0)
+            throw new InvalidOperationException("В выбранном учебном периоде нет студентов для сохранения итоговых оценок.");
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        using (var context = connection.CreateCommand())
+        {
+            context.Transaction = transaction;
+            context.CommandText = @"
+SELECT
+    (SELECT COUNT(*) FROM WorkspaceStudyPeriods WHERE Id = @period),
+    (SELECT COUNT(*) FROM WorkspaceDisciplines WHERE Id = @discipline AND IsArchived = 0);";
+            context.Parameters.AddWithValue("@period", studyPeriodId);
+            context.Parameters.AddWithValue("@discipline", disciplineId);
+            using var reader = context.ExecuteReader();
+            if (!reader.Read() || reader.GetInt32(0) != 1 || reader.GetInt32(1) != 1)
+                throw new InvalidOperationException("Выбранный учебный период или дисциплина не найдены.");
+        }
+
+        var roster = new HashSet<string>(StringComparer.Ordinal);
+        using (var rosterCommand = connection.CreateCommand())
+        {
+            rosterCommand.Transaction = transaction;
+            rosterCommand.CommandText = @"
+SELECT m.StudentId
+FROM WorkspaceGroupMemberships m
+JOIN WorkspaceStudents s ON s.Id = m.StudentId
+WHERE m.StudyPeriodId = @period AND s.IsArchived = 0;";
+            rosterCommand.Parameters.AddWithValue("@period", studyPeriodId);
+            using var reader = rosterCommand.ExecuteReader();
+            while (reader.Read()) roster.Add(reader.GetString(0));
+        }
+
+        if (records.Count != roster.Count)
+            throw new InvalidOperationException("Список студентов изменился. Обновите страницу и повторите сохранение.");
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var record in records)
+        {
+            if (string.IsNullOrWhiteSpace(record.StudentId)
+                || !roster.Contains(record.StudentId)
+                || !seen.Add(record.StudentId))
+            {
+                throw new InvalidOperationException("Список студентов для итоговых оценок не соответствует выбранному периоду.");
+            }
+
+            if (!record.FinalGrade.HasValue)
+            {
+                using var delete = connection.CreateCommand();
+                delete.Transaction = transaction;
+                delete.CommandText = @"
+DELETE FROM WorkspaceStudentFinalGrades
+WHERE StudentId = @student AND DisciplineId = @discipline AND StudyPeriodId = @period;";
+                delete.Parameters.AddWithValue("@student", record.StudentId);
+                delete.Parameters.AddWithValue("@discipline", disciplineId);
+                delete.Parameters.AddWithValue("@period", studyPeriodId);
+                delete.ExecuteNonQuery();
+                continue;
+            }
+
+            if (record.FinalGrade.Value < 0m || record.FinalGrade.Value > 10m
+                || decimal.Round(record.FinalGrade.Value, 2) != record.FinalGrade.Value)
+            {
+                throw new InvalidOperationException("Итоговая оценка должна быть от 0 до 10 и содержать не более двух знаков после запятой.");
+            }
+
+            string[] allowedSources = { "journal", "transcript", "import", "teacher", "other" };
+            if (!allowedSources.Contains(record.SourceType, StringComparer.Ordinal))
+                throw new InvalidOperationException("Выберите корректный источник итоговой оценки.");
+
+            string sourceDetails = (record.SourceDetails ?? "").Trim();
+            if (sourceDetails.Length > 500)
+                throw new InvalidOperationException("Описание источника не должно превышать 500 символов.");
+
+            using var upsert = connection.CreateCommand();
+            upsert.Transaction = transaction;
+            upsert.CommandText = @"
+INSERT INTO WorkspaceStudentFinalGrades
+(StudentId, DisciplineId, StudyPeriodId, FinalGrade, SourceType, SourceDetails, RecordedAt)
+VALUES(@student, @discipline, @period, @grade, @source, @details, @recorded)
+ON CONFLICT(StudentId, DisciplineId, StudyPeriodId) DO UPDATE SET
+    FinalGrade = excluded.FinalGrade,
+    SourceType = excluded.SourceType,
+    SourceDetails = excluded.SourceDetails,
+    RecordedAt = excluded.RecordedAt;";
+            upsert.Parameters.AddWithValue("@student", record.StudentId);
+            upsert.Parameters.AddWithValue("@discipline", disciplineId);
+            upsert.Parameters.AddWithValue("@period", studyPeriodId);
+            upsert.Parameters.AddWithValue("@grade", Convert.ToDouble(record.FinalGrade.Value));
+            upsert.Parameters.AddWithValue("@source", record.SourceType);
+            upsert.Parameters.AddWithValue("@details", sourceDetails);
+            upsert.Parameters.AddWithValue("@recorded", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            upsert.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    public List<PreviousFinalGradeRow> GetPreviousFinalGradesForJournal(int journalId)
+    {
+        var rows = new List<PreviousFinalGradeRow>();
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+WITH RankedHistory AS (
+    SELECT
+        g.StudentId,
+        g.FinalGrade,
+        p.Name || ' · ' || y.Name AS PeriodName,
+        g.SourceType,
+        g.SourceDetails,
+        ROW_NUMBER() OVER (
+            PARTITION BY g.StudentId
+            ORDER BY p.EndDate DESC, g.RecordedAt DESC, g.Id DESC
+        ) AS RowNumber
+    FROM WorkspaceJournals j
+    JOIN WorkspaceStudyPeriods currentPeriod ON currentPeriod.Id = j.StudyPeriodId
+    JOIN WorkspaceStudentFinalGrades g ON g.DisciplineId = j.DisciplineId
+    JOIN WorkspaceStudyPeriods p ON p.Id = g.StudyPeriodId
+    JOIN WorkspaceAcademicYears y ON y.Id = p.AcademicYearId
+    WHERE j.Id = @journal
+      AND j.IsArchived = 0
+      AND p.EndDate < currentPeriod.StartDate
+)
+SELECT s.Id, s.FullName, history.FinalGrade, COALESCE(history.PeriodName, ''),
+       COALESCE(history.SourceType, ''), COALESCE(history.SourceDetails, '')
+FROM WorkspaceJournals j
+JOIN WorkspaceGroupMemberships m
+  ON m.GroupId = j.GroupId AND m.StudyPeriodId = j.StudyPeriodId
+JOIN WorkspaceStudents s ON s.Id = m.StudentId
+LEFT JOIN RankedHistory history
+       ON history.StudentId = s.Id AND history.RowNumber = 1
+WHERE j.Id = @journal AND j.IsArchived = 0 AND s.IsArchived = 0
+ORDER BY s.FullName;";
+        command.Parameters.AddWithValue("@journal", journalId);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new PreviousFinalGradeRow
+            {
+                StudentId = reader.GetString(0),
+                FullName = reader.GetString(1),
+                FinalGrade = reader.IsDBNull(2) ? null : Convert.ToDecimal(reader.GetDouble(2)),
+                PeriodName = reader.GetString(3),
+                SourceType = reader.GetString(4),
+                SourceDetails = reader.GetString(5)
+            });
+        }
+        return rows;
     }
 
 }
