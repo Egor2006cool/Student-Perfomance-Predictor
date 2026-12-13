@@ -135,6 +135,7 @@ namespace StudentPerformancePredictor
         private LocalWebPredictionServer _webPredictionServer;
         private Label lblWebStatus, lblWebAddress;
         private Button btnWebStart, btnWebOpen, btnWebStop;
+        private readonly TeacherWebAppLauncher _teacherWebAppLauncher = new TeacherWebAppLauncher();
 
         public MainForm()
         {
@@ -234,6 +235,8 @@ namespace StudentPerformancePredictor
                 _webPredictionServer = null;
             }
 
+            _teacherWebAppLauncher.Dispose();
+
             base.OnFormClosed(e);
         }
 
@@ -326,7 +329,7 @@ namespace StudentPerformancePredictor
                 "Проверки и мониторинг",
                 "Фактическая оценка",
                 "Веб-интерфейс",
-                "Кабинет преподавателя"
+                "Преподавательский веб-кабинет"
             };
             string[] icons = { "🏠", "📋", "📊", "📈", "🗄️", "🧪", "🧭", "🎯", "🌐", "👨‍🏫" };
             int[] navY = { 120, 166, 212, 258, 304, 382, 420, 458, 496, 558 };
@@ -389,12 +392,24 @@ namespace StudentPerformancePredictor
                             args.Graphics.FillRectangle(marker, 0, 7, 3, btn.Height - 14);
                     }
                 };
-                btn.Click += (s, e) =>
+                btn.Click += async (s, e) =>
                 {
                     if (idx == 9)
                     {
-                        using (var workspace = new TeacherWorkspaceForm())
-                            workspace.ShowDialog(this);
+                        btn.Enabled = false;
+                        try
+                        {
+                            string error = await _teacherWebAppLauncher.OpenAsync();
+                            if (!string.IsNullOrEmpty(error))
+                            {
+                                MessageBox.Show(this, error, "Кабинет преподавателя",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            }
+                        }
+                        finally
+                        {
+                            btn.Enabled = true;
+                        }
                         return;
                     }
                     NavigateTo(idx);
