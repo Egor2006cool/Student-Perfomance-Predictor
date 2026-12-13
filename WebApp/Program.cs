@@ -45,6 +45,7 @@ builder.Services.AddSingleton<WorkspaceDb>();
 builder.Services.AddSingleton<WorkspaceSecurityStore>();
 builder.Services.AddSingleton<LocalAuthenticationService>();
 builder.Services.AddSingleton<AcademicPredictionService>();
+builder.Services.AddSingleton<LegacyForecastHistoryService>();
 
 var app = builder.Build();
 
