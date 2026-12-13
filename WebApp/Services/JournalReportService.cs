@@ -106,8 +106,12 @@ public sealed class JournalReportService
         sheet.Column(3).Width = 38;
         sheet.Column(4).Width = 38;
         sheet.SheetView.FreezeRows(10);
-        sheet.RangeUsed().Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
-        sheet.RangeUsed().Style.Border.BottomBorder = XLBorderStyleValues.Hair;
+        var usedRange = sheet.RangeUsed();
+        if (usedRange is not null)
+        {
+            usedRange.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+            usedRange.Style.Border.BottomBorder = XLBorderStyleValues.Hair;
+        }
         sheet.Range(10, 1, 10, 3).Style.Fill.BackgroundColor = XLColor.FromHtml("#E6EEF8");
         sheet.Range(10, 1, 10, 3).Style.Font.Bold = true;
 
