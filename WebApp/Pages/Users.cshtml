@@ -1,0 +1,67 @@
+@page
+@model UsersModel
+@{
+    ViewData["Title"] = "Пользователи";
+    ViewData["Section"] = "Управление доступом";
+}
+<div class="page-title-row">
+    <div><div class="eyebrow">БЕЗОПАСНОСТЬ</div><h1>Пользователи</h1><p>Учётные записи преподавателей и права доступа к локальному кабинету.</p></div>
+    <span class="status-tag blue">@Model.Users.Count учётн. записей</span>
+</div>
+
+@if (TempData["UsersNotice"] is string notice)
+{
+    <div class="notice notice-success"><div class="notice-icon">✓</div><div><strong>@notice</strong></div></div>
+}
+<div asp-validation-summary="All" class="validation-summary"></div>
+
+<div class="security-grid">
+    <section class="panel">
+        <div class="panel-heading"><div><h2>Создать преподавателя</h2><p>Новая учётная запись получит роль преподавателя.</p></div></div>
+        <form method="post" asp-page-handler="CreateTeacher" class="form-stack">
+            <label asp-for="NewUserName">Логин</label>
+            <input asp-for="NewUserName" minlength="3" maxlength="32" autocomplete="off" required />
+            <label asp-for="NewPassword">Временный пароль</label>
+            <input asp-for="NewPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required />
+            <p class="form-hint">Передайте пароль преподавателю безопасным способом. Минимальная длина — 12 символов.</p>
+            <button class="btn btn-primary" type="submit">Создать учётную запись</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading"><div><h2>Учётные записи</h2><p>Отключённые пользователи не смогут продолжить текущую работу после следующего запроса.</p></div></div>
+        <div class="table-wrap">
+            <table class="users-table">
+                <thead><tr><th>Пользователь</th><th>Роль</th><th>Статус</th><th>Последний вход</th><th>Действия</th></tr></thead>
+                <tbody>
+                @foreach (var user in Model.Users)
+                {
+                    <tr>
+                        <td><strong>@user.UserName</strong><small class="history-source-subtext">Создана: @user.CreatedAt</small></td>
+                        <td>@user.RoleText</td>
+                        <td><span class="status-tag @(user.IsActive ? "green" : "muted")">@(user.IsActive ? "Активна" : "Отключена")</span></td>
+                        <td>@(string.IsNullOrWhiteSpace(user.LastLoginAt) ? "Ещё не входил" : user.LastLoginAt)</td>
+                        <td class="user-actions">
+                            @if (user.Id != 1 || user.Role != "Administrator")
+                            {
+                                <form method="post" asp-page-handler="ToggleActive">
+                                    <input type="hidden" name="TargetUserId" value="@user.Id" />
+                                    <button class="btn btn-small btn-secondary" type="submit">@(user.IsActive ? "Отключить" : "Включить")</button>
+                                </form>
+                            }
+                            <details>
+                                <summary class="table-action">Сменить пароль</summary>
+                                <form method="post" asp-page-handler="ResetPassword" class="reset-password-form">
+                                    <input type="hidden" name="TargetUserId" value="@user.Id" />
+                                    <input type="password" name="ResetPasswordValue" minlength="12" maxlength="256" placeholder="Новый пароль" required />
+                                    <button class="btn btn-small btn-secondary" type="submit">Сохранить</button>
+                                </form>
+                            </details>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
