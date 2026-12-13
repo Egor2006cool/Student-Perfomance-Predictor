@@ -138,6 +138,7 @@ public sealed class JournalAssignmentRow
     public int? SelectedGrade { get; set; }
     public int AttemptCount { get; set; }
     public int SelectedAttemptNumber { get; set; }
+    public string SelectedSubmittedAt { get; set; } = "";
 }
 
 public sealed class JournalStudentSummaryRow
@@ -148,6 +149,7 @@ public sealed class JournalStudentSummaryRow
     public int GradedTasks { get; set; }
     public int AssignedTasks { get; set; }
     public decimal CoveragePercent { get; set; }
+    public decimal? CurrentAverageValue { get; set; }
 }
 
 public sealed class JournalAttemptRow
@@ -241,4 +243,50 @@ public sealed class PreviousFinalGradeRow
         "other" => "Другой источник",
         _ => ""
     };
+}
+
+
+public sealed class JournalPredictionInputRow
+{
+    public string StudentId { get; set; } = "";
+    public string FullName { get; set; } = "";
+    public decimal? CurrentAverageValue { get; set; }
+    public decimal CoveragePercent { get; set; }
+    public int GradedTasks { get; set; }
+    public int AssignedTasks { get; set; }
+
+    public float AttendanceRate { get; set; }
+    public int AttendanceSessions { get; set; }
+    public int AttendedSessions { get; set; }
+
+    public float AssignmentCompletionRate { get; set; }
+    public float OnTimeCompletionRate { get; set; }
+    public int CompletedTasks { get; set; }
+    public int DueDateAssignments { get; set; }
+
+    public decimal? PreviousFinalGrade { get; set; }
+    public string PreviousPeriodName { get; set; } = "";
+
+    public bool HasCurrentAverage => CurrentAverageValue.HasValue;
+    public bool HasAttendanceData => AttendanceSessions > 0;
+    public bool HasPreviousFinalGrade => PreviousFinalGrade.HasValue;
+
+    public bool CanPredict =>
+        HasCurrentAverage &&
+        HasAttendanceData &&
+        AssignedTasks > 0 &&
+        DueDateAssignments > 0;
+
+    public string PredictionBlockReason
+    {
+        get
+        {
+            var missing = new List<string>();
+            if (!HasCurrentAverage) missing.Add("нет оценённых заданий");
+            if (!HasAttendanceData) missing.Add("нет отмеченной посещаемости");
+            if (AssignedTasks == 0) missing.Add("нет назначенных заданий");
+            if (DueDateAssignments == 0) missing.Add("нет заданий со сроком сдачи");
+            return missing.Count == 0 ? "" : string.Join(", ", missing);
+        }
+    }
 }
