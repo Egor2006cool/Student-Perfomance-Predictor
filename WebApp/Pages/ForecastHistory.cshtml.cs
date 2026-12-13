@@ -155,7 +155,7 @@ public sealed class ForecastHistoryModel : PageModel
                 group => group.Key,
                 group => Evaluate(group.Select(x => (
                     x.HasActualFinalGrade ? x.ActualFinalGrade : null,
-                    x.PredictedGrade)),
+                    x.PredictedGrade))),
                 StringComparer.CurrentCulture);
     }
 
