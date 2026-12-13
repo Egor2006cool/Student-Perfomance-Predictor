@@ -22,6 +22,9 @@ namespace StudentPerformancePredictor.Services
 
         public static string Protect(string value)
         {
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("DPAPI-защита имён доступна только в Windows.");
+
             if (value == null)
                 value = string.Empty;
 
@@ -36,6 +39,9 @@ namespace StudentPerformancePredictor.Services
         {
             if (string.IsNullOrEmpty(value) || !IsProtected(value))
                 return value ?? string.Empty;
+
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("DPAPI-защищённые имена можно расшифровать только в Windows под исходной учётной записью пользователя.");
 
             try
             {
