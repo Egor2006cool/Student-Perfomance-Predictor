@@ -11,7 +11,10 @@
         <h1>@(journal?.DisciplineName ?? "Учебный журнал")</h1>
         <p>Группа <strong>@journal?.GroupCode</strong> · @journal?.PeriodName</p>
     </div>
-    <a class="btn btn-secondary" asp-page="/Journals">← Все журналы</a>
+    <div class="page-actions">
+        <a class="btn btn-primary" asp-page="/Attendance" asp-route-id="@journal?.Id">Посещаемость</a>
+        <a class="btn btn-secondary" asp-page="/Journals">← Все журналы</a>
+    </div>
 </div>
 
 @if (TempData["JournalNotice"] is string notice)
