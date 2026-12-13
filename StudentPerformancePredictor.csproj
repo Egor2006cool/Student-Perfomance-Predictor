@@ -304,8 +304,4 @@
   </Target>
   <Import Project="..\packages\Microsoft.ML.5.0.0\build\netstandard2.0\Microsoft.ML.targets" Condition="Exists('..\packages\Microsoft.ML.5.0.0\build\netstandard2.0\Microsoft.ML.targets')" />
   <Import Project="..\packages\SourceGear.sqlite3.3.50.4.2\build\net471\SourceGear.sqlite3.targets" Condition="Exists('..\packages\SourceGear.sqlite3.3.50.4.2\build\net471\SourceGear.sqlite3.targets')" />
-  <Target Name="PublishTeacherWebApp" AfterTargets="Build" Condition="'$(Configuration)' == 'Release' and '$(DesignTimeBuild)' != 'true'">
-    <Message Importance="high" Text="Publishing the self-contained teacher web application for Windows x64..." />
-    <Exec Command="dotnet publish &quot;$(MSBuildProjectDirectory)\WebApp\StudentPerformance.Web.csproj&quot; --configuration Release --runtime win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true --output &quot;$(TargetDir)WebApp&quot;" />
-  </Target>
 </Project>
