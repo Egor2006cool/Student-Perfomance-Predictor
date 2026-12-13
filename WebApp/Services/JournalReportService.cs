@@ -273,7 +273,8 @@ public sealed class JournalReportService
     private static void AddMetricRow(IXLWorksheet sheet, ref int row, string name, decimal? value, string unit)
     {
         sheet.Cell(row, 1).Value = name;
-        sheet.Cell(row, 2).Value = value.HasValue ? (object)value.Value : "—";
+        if (value.HasValue) sheet.Cell(row, 2).Value = value.Value;
+        else sheet.Cell(row, 2).Value = "—";
         sheet.Cell(row, 3).Value = unit;
         row++;
     }
@@ -281,7 +282,8 @@ public sealed class JournalReportService
     private static void AddMetricRow(IXLWorksheet sheet, ref int row, string name, float? value, string unit)
     {
         sheet.Cell(row, 1).Value = name;
-        sheet.Cell(row, 2).Value = value.HasValue ? (object)value.Value : "—";
+        if (value.HasValue) sheet.Cell(row, 2).Value = value.Value;
+        else sheet.Cell(row, 2).Value = "—";
         sheet.Cell(row, 3).Value = unit;
         row++;
     }
