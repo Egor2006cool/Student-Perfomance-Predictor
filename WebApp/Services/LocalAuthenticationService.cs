@@ -49,7 +49,7 @@ public sealed class LocalAuthenticationService
         }
     }
 
-    public WorkspaceUserRecord? Authenticate(string userName, string password, string remoteIp, out bool lockedOut)
+    public WorkspaceUserRecord? Authenticate(string userName, string password, string? remoteIp, out bool lockedOut)
     {
         var normalized = (userName ?? "").Trim();
         var safeUserName = normalized.Length > 32 ? normalized[..32] : normalized;
@@ -72,7 +72,7 @@ public sealed class LocalAuthenticationService
             _failures.TryRemove(key, out _);
             _store.UpdateLastLogin(user.Id);
             WriteAudit(user.Id, user.UserName, user.Role, "auth.login_succeeded",
-                "authentication", user.Id.ToString(), "Успешный вход в кабинет.", remoteIp);
+                "authentication", user.Id.ToString(), "Успешный вход в кабинет.", remoteIp ?? string.Empty);
             lockedOut = false;
             return user;
         }
@@ -81,7 +81,10 @@ public sealed class LocalAuthenticationService
             _ => new LoginFailureState(1, now, DateTimeOffset.MinValue),
             (_, previous) =>
             {
-                if (now - previous.FirstFailure > FailureWindow)
+                // Start a fresh failure window after a lockout has expired.
+                // Otherwise the old count would immediately trigger another lockout.
+                if (now - previous.FirstFailure > FailureWindow
+                    || (previous.LockedUntil != DateTimeOffset.MinValue && previous.LockedUntil <= now))
                     return new LoginFailureState(1, now, DateTimeOffset.MinValue);
 
                 int count = previous.Count + 1;
@@ -92,15 +95,15 @@ public sealed class LocalAuthenticationService
             });
 
         WriteAudit(user?.Id, safeUserName, user?.Role ?? "", "auth.login_failed",
-            "authentication", user?.Id.ToString(), "Неудачная попытка входа.", remoteIp);
+            "authentication", user?.Id.ToString(), "Неудачная попытка входа.", remoteIp ?? string.Empty);
         lockedOut = _failures.TryGetValue(key, out var current) && current.LockedUntil > now;
         return null;
     }
 
-    public void RecordLogout(int? userId, string userName, string role, string remoteIp)
+    public void RecordLogout(int? userId, string userName, string role, string? remoteIp)
     {
         WriteAudit(userId, userName, role, "auth.logout",
-            "authentication", userId?.ToString(), "Выход из кабинета.", remoteIp);
+            "authentication", userId?.ToString(), "Выход из кабинета.", remoteIp ?? string.Empty);
     }
 
     public bool IsUserActive(int userId, string role, string securityStamp) =>
