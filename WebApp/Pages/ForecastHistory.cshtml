@@ -45,25 +45,36 @@
         <span class="page-count">@Model.Snapshots.Count записей</span>
     </div>
 
-    <div class="forecast-metrics-grid">
-        <div class="forecast-metric-card">
-            <strong>Экспертная формула</strong>
-            <span>Оценено: @Model.ExpertMetrics.SampleCount</span>
-            <small>MAE: @(Model.ExpertMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.ExpertMetrics.Rmse?.ToString("0.00") ?? "—")</small>
-            <small>R²: @(Model.ExpertMetrics.R2?.ToString("0.000") ?? "—")</small>
+    <div class="metric-carousel forecast-metric-carousel" data-ui-carousel aria-label="Сравнение точности трёх методов прогнозирования">
+        <div class="metric-carousel-toolbar">
+            <span>Метрики по фактическим оценкам</span>
+            <div class="carousel-controls" data-carousel-controls hidden>
+                <span class="carousel-status" data-carousel-status aria-live="polite">01 / 02</span>
+                <button class="carousel-arrow" type="button" data-carousel-prev aria-label="Предыдущая модель">‹</button>
+                <button class="carousel-arrow" type="button" data-carousel-next aria-label="Следующая модель">›</button>
+            </div>
         </div>
-        <div class="forecast-metric-card">
-            <strong>SDCA</strong>
-            <span>Оценено: @Model.SdcaMetrics.SampleCount</span>
-            <small>MAE: @(Model.SdcaMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.SdcaMetrics.Rmse?.ToString("0.00") ?? "—")</small>
-            <small>R²: @(Model.SdcaMetrics.R2?.ToString("0.000") ?? "—")</small>
+        <div class="forecast-metrics-grid metric-carousel-track" data-carousel-track tabindex="0" role="region" aria-label="Метрики экспертной формулы, SDCA и FastForest">
+            <div class="forecast-metric-card" data-carousel-slide>
+                <strong>Экспертная формула</strong>
+                <span>Оценено: @Model.ExpertMetrics.SampleCount</span>
+                <small>MAE: @(Model.ExpertMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.ExpertMetrics.Rmse?.ToString("0.00") ?? "—")</small>
+                <small>R²: @(Model.ExpertMetrics.R2?.ToString("0.000") ?? "—")</small>
+            </div>
+            <div class="forecast-metric-card" data-carousel-slide>
+                <strong>SDCA</strong>
+                <span>Оценено: @Model.SdcaMetrics.SampleCount</span>
+                <small>MAE: @(Model.SdcaMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.SdcaMetrics.Rmse?.ToString("0.00") ?? "—")</small>
+                <small>R²: @(Model.SdcaMetrics.R2?.ToString("0.000") ?? "—")</small>
+            </div>
+            <div class="forecast-metric-card" data-carousel-slide>
+                <strong>FastForest</strong>
+                <span>Оценено: @Model.FastForestMetrics.SampleCount</span>
+                <small>MAE: @(Model.FastForestMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.FastForestMetrics.Rmse?.ToString("0.00") ?? "—")</small>
+                <small>R²: @(Model.FastForestMetrics.R2?.ToString("0.000") ?? "—")</small>
+            </div>
         </div>
-        <div class="forecast-metric-card">
-            <strong>FastForest</strong>
-            <span>Оценено: @Model.FastForestMetrics.SampleCount</span>
-            <small>MAE: @(Model.FastForestMetrics.Mae?.ToString("0.00") ?? "—") · RMSE: @(Model.FastForestMetrics.Rmse?.ToString("0.00") ?? "—")</small>
-            <small>R²: @(Model.FastForestMetrics.R2?.ToString("0.000") ?? "—")</small>
-        </div>
+        <div class="carousel-dots" data-carousel-dots hidden></div>
     </div>
 
     <div class="notice notice-info forecast-explainer">

@@ -149,22 +149,33 @@ else if (journal is not null)
         }
         else if (Model.PredictionMetrics is not null)
         {
-            <div class="prediction-metrics-grid">
-                <div class="prediction-metric-card">
-                    <strong>Экспертная формула</strong>
-                    <span>R² @Model.PredictionMetrics.ExpertFormula.R2.ToString("0.000")</span>
-                    <small>MAE @Model.PredictionMetrics.ExpertFormula.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.ExpertFormula.RMSE.ToString("0.00")</small>
+            <div class="metric-carousel" data-ui-carousel aria-label="Сравнение метрик трёх методов прогнозирования">
+                <div class="metric-carousel-toolbar">
+                    <span>Сравнение методов</span>
+                    <div class="carousel-controls" data-carousel-controls hidden>
+                        <span class="carousel-status" data-carousel-status aria-live="polite">01 / 02</span>
+                        <button class="carousel-arrow" type="button" data-carousel-prev aria-label="Предыдущая модель">‹</button>
+                        <button class="carousel-arrow" type="button" data-carousel-next aria-label="Следующая модель">›</button>
+                    </div>
                 </div>
-                <div class="prediction-metric-card">
-                    <strong>SDCA</strong>
-                    <span>R² @Model.PredictionMetrics.Sdca.R2.ToString("0.000")</span>
-                    <small>MAE @Model.PredictionMetrics.Sdca.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.Sdca.RMSE.ToString("0.00")</small>
+                <div class="prediction-metrics-grid metric-carousel-track" data-carousel-track tabindex="0" role="region" aria-label="Метрики экспертной формулы, SDCA и FastForest">
+                    <div class="prediction-metric-card" data-carousel-slide>
+                        <strong>Экспертная формула</strong>
+                        <span>R² @Model.PredictionMetrics.ExpertFormula.R2.ToString("0.000")</span>
+                        <small>MAE @Model.PredictionMetrics.ExpertFormula.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.ExpertFormula.RMSE.ToString("0.00")</small>
+                    </div>
+                    <div class="prediction-metric-card" data-carousel-slide>
+                        <strong>SDCA</strong>
+                        <span>R² @Model.PredictionMetrics.Sdca.R2.ToString("0.000")</span>
+                        <small>MAE @Model.PredictionMetrics.Sdca.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.Sdca.RMSE.ToString("0.00")</small>
+                    </div>
+                    <div class="prediction-metric-card" data-carousel-slide>
+                        <strong>FastForest</strong>
+                        <span>R² @Model.PredictionMetrics.FastForest.R2.ToString("0.000")</span>
+                        <small>MAE @Model.PredictionMetrics.FastForest.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.FastForest.RMSE.ToString("0.00")</small>
+                    </div>
                 </div>
-                <div class="prediction-metric-card">
-                    <strong>FastForest</strong>
-                    <span>R² @Model.PredictionMetrics.FastForest.R2.ToString("0.000")</span>
-                    <small>MAE @Model.PredictionMetrics.FastForest.MAE.ToString("0.00") · RMSE @Model.PredictionMetrics.FastForest.RMSE.ToString("0.00")</small>
-                </div>
+                <div class="carousel-dots" data-carousel-dots hidden></div>
             </div>
             <div class="table-wrap">
                 <table class="prediction-table">

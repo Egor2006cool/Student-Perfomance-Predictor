@@ -97,7 +97,7 @@
 
 @if (Model.CurrentRun is not null)
 {
-    <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id">
+    <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id" data-run-active="@(Model.CurrentRun.Status == "Running" ? "true" : "false")">
         <div class="panel-heading">
             <div>
                 <h2>@(Model.CurrentRun.Kind switch {

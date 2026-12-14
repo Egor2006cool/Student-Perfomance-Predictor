@@ -40,23 +40,65 @@ else
     <div><h2>Учебная структура</h2><p>Данные из локальной базы приложения</p></div>
 </div>
 <div class="stats-grid">
-    <a class="stat-card" asp-page="/Groups"><span class="stat-icon blue">▤</span><span class="stat-label">Учебные группы</span><strong>@Model.Summary.Groups</strong><small>Группы и состав</small></a>
-    <a class="stat-card" asp-page="/Groups"><span class="stat-icon violet">♙</span><span class="stat-label">Студенты</span><strong>@Model.Summary.Students</strong><small>Карточки студентов</small></a>
-    <a class="stat-card" asp-page="/Library"><span class="stat-icon teal">▣</span><span class="stat-label">Дисциплины</span><strong>@Model.Summary.Disciplines</strong><small>Личная библиотека</small></a>
-    <a class="stat-card" asp-page="/Journals"><span class="stat-icon amber">▦</span><span class="stat-label">Учебные журналы</span><strong>@Model.Summary.Journals</strong><small>Дисциплина · группа · период</small></a>
+    <a class="stat-card" asp-page="/Groups"><span class="stat-icon blue">▤</span><span class="stat-label">Учебные группы</span><strong data-count-up="true">@Model.Summary.Groups</strong><small>Группы и состав</small></a>
+    <a class="stat-card" asp-page="/Groups"><span class="stat-icon violet">♙</span><span class="stat-label">Студенты</span><strong data-count-up="true">@Model.Summary.Students</strong><small>Карточки студентов</small></a>
+    <a class="stat-card" asp-page="/Library"><span class="stat-icon teal">▣</span><span class="stat-label">Дисциплины</span><strong data-count-up="true">@Model.Summary.Disciplines</strong><small>Личная библиотека</small></a>
+    <a class="stat-card" asp-page="/Journals"><span class="stat-icon amber">▦</span><span class="stat-label">Учебные журналы</span><strong data-count-up="true">@Model.Summary.Journals</strong><small>Дисциплина · группа · период</small></a>
 </div>
 
 <div class="two-column">
     <section class="panel">
         <div class="panel-heading"><div><h2>Рабочие разделы</h2><p>Учебные данные и история оценок</p></div><span class="chip">Локальная версия</span></div>
-        <div class="quick-links">
-            <a asp-page="/Groups"><span class="quick-icon">▤</span><span><strong>Группы и студенты</strong><small>Состав групп и зачисление на период</small></span><b>→</b></a>
-            <a asp-page="/Periods"><span class="quick-icon">◷</span><span><strong>Учебные периоды</strong><small>Учебные годы, семестры и сроки</small></span><b>→</b></a>
-            <a asp-page="/AcademicHistory"><span class="quick-icon">↗</span><span><strong>Академическая история</strong><small>Итоговые оценки и источники по периодам</small></span><b>→</b></a>
-            <a asp-page="/ForecastHistory"><span class="quick-icon">◫</span><span><strong>История прогнозов</strong><small>Сохранённые прогнозы и точность по фактическим оценкам</small></span><b>→</b></a>
-            <a asp-page="/ModelLab"><span class="quick-icon">⌁</span><span><strong>Лаборатория моделей</strong><small>Эксперименты, устойчивость, кросс-валидация и мониторинг</small></span><b>→</b></a>
-            <a asp-page="/Library"><span class="quick-icon">▣</span><span><strong>Библиотека</strong><small>Дисциплины, категории и шаблоны</small></span><b>→</b></a>
-            <a asp-page="/Journals"><span class="quick-icon">▦</span><span><strong>Учебные журналы</strong><small>Список журналов преподавателя</small></span><b>→</b></a>
+        <div class="quick-launch" data-ui-carousel aria-label="Быстрый переход по рабочим разделам">
+            <div class="carousel-toolbar">
+                <div>
+                    <span class="carousel-kicker">БЫСТРЫЙ ПЕРЕХОД</span>
+                    <p class="carousel-hint">Выберите раздел или пролистайте карточки.</p>
+                </div>
+                <div class="carousel-controls" data-carousel-controls hidden>
+                    <span class="carousel-status" data-carousel-status aria-live="polite">01 / 03</span>
+                    <button class="carousel-arrow" type="button" data-carousel-prev aria-label="Предыдущие разделы">‹</button>
+                    <button class="carousel-arrow" type="button" data-carousel-next aria-label="Следующие разделы">›</button>
+                </div>
+            </div>
+            <div class="carousel-progress" aria-hidden="true"><span data-carousel-progress></span></div>
+            <div class="quick-launch-track" data-carousel-track tabindex="0" role="region" aria-label="Карточки рабочих разделов">
+                <a class="quick-launch-card" data-carousel-slide asp-page="/Groups">
+                    <span class="quick-launch-icon blue">▤</span>
+                    <span class="quick-launch-copy"><strong>Группы и студенты</strong><small>Состав групп и зачисление на учебный период.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/Periods">
+                    <span class="quick-launch-icon violet">◷</span>
+                    <span class="quick-launch-copy"><strong>Учебные периоды</strong><small>Учебные годы, семестры и сроки обучения.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/AcademicHistory">
+                    <span class="quick-launch-icon teal">↗</span>
+                    <span class="quick-launch-copy"><strong>Академическая история</strong><small>Итоговые оценки и источники по периодам.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/ForecastHistory">
+                    <span class="quick-launch-icon amber">◫</span>
+                    <span class="quick-launch-copy"><strong>История прогнозов</strong><small>Сохранённые прогнозы и фактические результаты.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/ModelLab">
+                    <span class="quick-launch-icon violet">⌁</span>
+                    <span class="quick-launch-copy"><strong>Лаборатория моделей</strong><small>Эксперименты, устойчивость и мониторинг.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/Library">
+                    <span class="quick-launch-icon teal">▣</span>
+                    <span class="quick-launch-copy"><strong>Библиотека</strong><small>Дисциплины, категории и шаблоны заданий.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="quick-launch-card" data-carousel-slide asp-page="/Journals">
+                    <span class="quick-launch-icon blue">▦</span>
+                    <span class="quick-launch-copy"><strong>Учебные журналы</strong><small>Задания, оценки, попытки и посещаемость.</small></span>
+                    <span class="quick-launch-arrow" aria-hidden="true">↗</span>
+                </a>
+            </div>
         </div>
     </section>
     <section class="panel">
