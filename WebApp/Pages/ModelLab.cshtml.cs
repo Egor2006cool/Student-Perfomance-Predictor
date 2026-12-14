@@ -45,7 +45,7 @@ public sealed class ModelLabModel : PageModel
     public AcademicIndependentValidationResult? IndependentValidationResult
         => CurrentRun?.Result as AcademicIndependentValidationResult;
 
-    public string SelectedScenario { get; private set; } = nameof(SyntheticAcademicScenario.Nonlinear);
+    public string SelectedScenario { get; private set; } = nameof(SyntheticAcademicScenario.WeightedControl);
 
     public void OnGet(Guid? runId = null, string? scenario = null)
     {
