@@ -353,11 +353,13 @@
 
 <section class="panel model-lab-results">
     <div class="panel-heading">
-        <div><h2>Мониторинг веб-прогнозов</h2><p>Сдвиг входных признаков и изменения ошибок по более ранним и поздним сохранённым прогнозам.</p></div>
-        <span class="chip">@Model.Monitoring.TotalSnapshotCount снимков</span>
+        <div><h2>Мониторинг прогнозов</h2><p>Сдвиг входных признаков и изменения ошибок по истории старой настольной лаборатории и веб-журналов.</p></div>
+        <span class="chip">@Model.Monitoring.TotalSnapshotCount записей</span>
     </div>
-    <div class="model-lab-summary-grid model-lab-summary-grid-4">
-        <div><small>Пакетов расчёта</small><strong>@Model.Monitoring.BatchCount</strong></div>
+    <div class="model-lab-summary-grid model-lab-summary-grid-6">
+        <div><small>Из веб-журналов</small><strong>@Model.Monitoring.WebSnapshotCount</strong></div>
+        <div><small>Из старой лаборатории</small><strong>@Model.Monitoring.LegacyPairedCount</strong></div>
+        <div><small>Групп времени</small><strong>@Model.Monitoring.BatchCount</strong></div>
         <div><small>Раннее окно</small><strong>@Model.Monitoring.BaselineSnapshotCount</strong></div>
         <div><small>Позднее окно</small><strong>@Model.Monitoring.RecentSnapshotCount</strong></div>
         <div><small>С фактической оценкой</small><strong>@Model.Monitoring.EvaluatedSnapshotCount</strong></div>
@@ -390,7 +392,7 @@
             <tbody>
             @if (Model.Monitoring.ErrorTrends.Count == 0)
             {
-                <tr><td colspan="12" class="empty-cell">Пока нет сохранённых снимков прогнозов из веб-журналов.</td></tr>
+                <tr><td colspan="12" class="empty-cell">Пока нет сохранённых снимков из веб-журналов или парных прогнозов старой настольной версии.</td></tr>
             }
             @foreach (var item in Model.Monitoring.ErrorTrends)
             {
