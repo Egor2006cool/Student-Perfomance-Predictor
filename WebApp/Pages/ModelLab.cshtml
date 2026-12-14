@@ -100,13 +100,13 @@
     <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id">
         <div class="panel-heading">
             <div>
-                <h2>@Model.CurrentRun.Kind switch {
+                <h2>@(Model.CurrentRun.Kind switch {
                     "experiment" => "Сравнение моделей",
                     "robustness" => "Проверка устойчивости",
                     "cross-validation" => "Кросс-валидация",
                     "independent-validation" => "Независимая проверка",
                     _ => "Вычислительная проверка"
-                }</h2>
+                })</h2>
                 <p>Запущено: @Model.CurrentRun.StartedAt.ToString("dd.MM.yyyy HH:mm:ss")</p>
             </div>
             <span class="status-tag @(Model.CurrentRun.Status == "Completed" ? "green" : Model.CurrentRun.Status == "Running" ? "blue" : "muted")">
