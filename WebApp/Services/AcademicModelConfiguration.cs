@@ -36,5 +36,16 @@ public static class AcademicModelConfiguration
         nameof(StudentPerformancePredictor.Models.AcademicObservation.HasPreviousFinalGrade)
     };
 
+    private static readonly string[] FeatureDisplayNames =
+    {
+        "Посещаемость (%)",
+        "Текущий средний балл",
+        "Выполнение заданий (%)",
+        "Своевременность сдачи (%)",
+        "Предыдущий итоговый балл",
+        "Наличие предыдущей оценки"
+    };
+
     public static string[] GetFeatureColumnNames() => (string[])FeatureColumns.Clone();
+    public static string[] GetFeatureDisplayNames() => (string[])FeatureDisplayNames.Clone();
 }
