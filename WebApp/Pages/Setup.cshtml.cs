@@ -36,7 +36,7 @@ public sealed class SetupModel : PageModel
         string.Equals(_configuration["SPP_HOSTED"], "true", StringComparison.OrdinalIgnoreCase);
 
     public bool IsSetupAvailable =>
-        !RequiresSetupKey || !string.IsNullOrWhiteSpace(_configuration["SPP_INITIAL_SETUP_KEY"]);
+        !RequiresSetupKey || (_configuration["SPP_INITIAL_SETUP_KEY"]?.Length ?? 0) >= 32;
 
     public IActionResult OnGet()
     {
@@ -68,6 +68,12 @@ public sealed class SetupModel : PageModel
             ClearPasswords();
             ModelState.Remove(nameof(SetupKey));
             return Page();
+        }
+
+        if (RequiresSetupKey)
+        {
+            SetupKey = "";
+            ModelState.Remove(nameof(SetupKey));
         }
 
         if (!string.Equals(Password, ConfirmPassword, StringComparison.Ordinal))
