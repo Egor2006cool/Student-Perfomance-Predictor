@@ -37,6 +37,9 @@ public sealed class PeriodsModel : PageModel
 
     public IActionResult OnPostCreateYear()
     {
+        // Both forms share this PageModel; ignore validation for fields not posted by this handler.
+        ModelState.Remove(nameof(PeriodName));
+
         if (string.IsNullOrWhiteSpace(YearName)) ModelState.AddModelError(nameof(YearName), "Укажите название учебного года.");
         if (YearEnd < YearStart) ModelState.AddModelError(nameof(YearEnd), "Дата окончания должна быть позже даты начала.");
         if (!ModelState.IsValid) { LoadData(); return Page(); }
@@ -59,6 +62,9 @@ public sealed class PeriodsModel : PageModel
 
     public IActionResult OnPostCreatePeriod()
     {
+        // The academic-year name belongs to the other form and is not posted here.
+        ModelState.Remove(nameof(YearName));
+
         if (AcademicYearId <= 0) ModelState.AddModelError(nameof(AcademicYearId), "Выберите учебный год.");
         if (string.IsNullOrWhiteSpace(PeriodName)) ModelState.AddModelError(nameof(PeriodName), "Укажите название периода.");
         if (PeriodEnd < PeriodStart) ModelState.AddModelError(nameof(PeriodEnd), "Дата окончания должна быть позже даты начала.");
