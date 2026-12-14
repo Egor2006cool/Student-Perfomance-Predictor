@@ -48,6 +48,7 @@ builder.Services.AddSingleton<AcademicPredictionService>();
 builder.Services.AddSingleton<AcademicRecommendationService>();
 builder.Services.AddSingleton<ModelLabRunManager>();
 builder.Services.AddSingleton<ModelLabMonitoringService>();
+builder.Services.AddSingleton<ModelLabExportService>();
 builder.Services.AddSingleton<JournalReportService>();
 builder.Services.AddSingleton<LegacyForecastHistoryService>();
 
