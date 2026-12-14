@@ -141,7 +141,7 @@
 @if (experiment is not null)
 {
     <section class="panel model-lab-results">
-        <div class="panel-heading"><div><h2>Результаты сравнения моделей</h2><p>@experiment.ScenarioName · DataSeed: @experiment.DataSeed · SplitSeed: @experiment.Seed · Записей: @experiment.TotalRecordCount</p></div></div>
+        <div class="panel-heading"><div><h2>Результаты сравнения моделей</h2><p>@experiment.ScenarioName · DataSeed: @experiment.DataSeed · SplitSeed: @experiment.Seed · Записей: @experiment.TotalRecordCount</p></div><a class="btn btn-secondary btn-small" asp-page-handler="Export" asp-route-runId="@Model.CurrentRun.Id">Экспорт Excel</a></div>
         <div class="model-lab-summary-grid">
             <div><small>Обучение</small><strong>@experiment.TrainingRecordCount</strong></div>
             <div><small>Тест</small><strong>@experiment.TestRecordCount</strong></div>
@@ -238,7 +238,7 @@
 @if (robustness is not null)
 {
     <section class="panel model-lab-results">
-        <div class="panel-heading"><div><h2>Результаты проверки устойчивости</h2><p>@robustness.CompletedExperimentCount вычислительных запусков · DataSeed: @robustness.DataSeed · SplitSeed: @string.Join(", ", robustness.Seeds)</p></div></div>
+        <div class="panel-heading"><div><h2>Результаты проверки устойчивости</h2><p>@robustness.CompletedExperimentCount вычислительных запусков · DataSeed: @robustness.DataSeed · SplitSeed: @string.Join(", ", robustness.Seeds)</p></div><a class="btn btn-secondary btn-small" asp-page-handler="Export" asp-route-runId="@Model.CurrentRun.Id">Экспорт Excel</a></div>
         <div class="table-wrap">
             <table>
                 <thead><tr><th>Сценарий</th><th>Модель</th><th>Запусков</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th></tr></thead>
@@ -277,7 +277,7 @@
 @if (crossValidation is not null)
 {
     <section class="panel model-lab-results">
-        <div class="panel-heading"><div><h2>Результаты 5-кратной кросс-валидации</h2><p>@crossValidation.ScenarioName · записей: @crossValidation.TotalRecordCount · DataSeed: @crossValidation.DataSeed · FoldSeed: @crossValidation.FoldSeed</p></div></div>
+        <div class="panel-heading"><div><h2>Результаты 5-кратной кросс-валидации</h2><p>@crossValidation.ScenarioName · записей: @crossValidation.TotalRecordCount · DataSeed: @crossValidation.DataSeed · FoldSeed: @crossValidation.FoldSeed</p></div><a class="btn btn-secondary btn-small" asp-page-handler="Export" asp-route-runId="@Model.CurrentRun.Id">Экспорт Excel</a></div>
         <div class="table-wrap">
             <table>
                 <thead><tr><th>Модель</th><th>Блоков</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th><th>MAE min–max</th></tr></thead>
@@ -315,7 +315,7 @@
 @if (independent is not null)
 {
     <section class="panel model-lab-results">
-        <div class="panel-heading"><div><h2>Результаты независимой проверки</h2><p>DataSeed: @string.Join(", ", independent.Seeds) · SplitSeed: @independent.SplitSeed · FastForest: @independent.FastForestNumberOfTrees деревьев / @independent.FastForestNumberOfLeaves листьев</p></div></div>
+        <div class="panel-heading"><div><h2>Результаты независимой проверки</h2><p>DataSeed: @string.Join(", ", independent.Seeds) · SplitSeed: @independent.SplitSeed · FastForest: @independent.FastForestNumberOfTrees деревьев / @independent.FastForestNumberOfLeaves листьев</p></div><a class="btn btn-secondary btn-small" asp-page-handler="Export" asp-route-runId="@Model.CurrentRun.Id">Экспорт Excel</a></div>
         <div class="table-wrap">
             <table>
                 <thead><tr><th>Модель</th><th>Наборов</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th></tr></thead>
