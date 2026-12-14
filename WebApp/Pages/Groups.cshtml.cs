@@ -23,7 +23,7 @@ public sealed class GroupsModel : PageModel
     public int SelectedGroupId { get; private set; }
 
     [BindProperty] public string NewGroupCode { get; set; } = "";
-    [BindProperty] public string NewGroupName { get; set; } = "";
+    [BindProperty] public string? NewGroupName { get; set; } = "";
     [BindProperty] public string StudentFullName { get; set; } = "";
     [BindProperty] public int GroupId { get; set; }
     [BindProperty] public int StudyPeriodId { get; set; }
@@ -46,7 +46,7 @@ public sealed class GroupsModel : PageModel
 
         try
         {
-            _db.CreateGroup(NewGroupCode, NewGroupName);
+            _db.CreateGroup(NewGroupCode, NewGroupName ?? string.Empty);
             var createdGroupId = _db.GetGroups().OrderByDescending(x => x.Id).FirstOrDefault()?.Id;
             _audit.Record("group.created", "group", createdGroupId?.ToString(), "Создана учебная группа.");
             TempData["Success"] = "Группа создана.";
