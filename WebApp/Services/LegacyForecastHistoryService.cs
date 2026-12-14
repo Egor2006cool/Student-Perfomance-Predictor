@@ -5,6 +5,21 @@ using StudentPerformancePredictor.Services;
 
 namespace StudentPerformance.Web.Services;
 
+public sealed class LegacyPairedForecastRow
+{
+    public int Id { get; set; }
+    public string CreatedAt { get; set; } = "";
+    public float AttendanceRate { get; set; }
+    public decimal CurrentAverageGrade { get; set; }
+    public float AssignmentCompletionRate { get; set; }
+    public float OnTimeCompletionRate { get; set; }
+    public decimal? PreviousFinalGrade { get; set; }
+    public float ExpertFormulaPrediction { get; set; }
+    public float SdcaPrediction { get; set; }
+    public float FastForestPrediction { get; set; }
+    public decimal? ActualFinalGrade { get; set; }
+}
+
 /// <summary>
 /// Read/write access to the prediction history created by the former WinForms workflow.
 /// It deliberately keeps the legacy table and rows in place.
@@ -111,6 +126,52 @@ ORDER BY Id DESC;";
             {
                 rows.Add(row);
             }
+        }
+
+        return rows;
+    }
+
+    public List<LegacyPairedForecastRow> GetPairedForecasts()
+    {
+        var rows = new List<LegacyPairedForecastRow>();
+        using var connection = Open();
+        if (!TableExists(connection, "PairedForecasts"))
+            return rows;
+
+        using var command = connection.CreateCommand();
+        command.CommandText = @"
+SELECT Id, CreatedAt, TotalClasses, Absences, CurrentAverageGrade,
+       AssignmentCompletion, OnTimeCompletion, HasPreviousFinalGrade,
+       PreviousGrade, ExpertFormulaPrediction, SDCAPrediction,
+       FastForestPrediction, HasActualFinalGrade, ActualFinalGrade
+FROM PairedForecasts
+ORDER BY CreatedAt, Id;";
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            int totalClasses = ReadInt(reader, 2);
+            decimal absences = ReadDecimal(reader, 3);
+            float attendanceRate = totalClasses > 0
+                ? (float)Math.Clamp((totalClasses - (double)absences) / totalClasses * 100d, 0d, 100d)
+                : 0f;
+            bool hasPreviousGrade = ReadInt(reader, 7) == 1;
+            bool hasActualGrade = ReadInt(reader, 12) == 1;
+
+            rows.Add(new LegacyPairedForecastRow
+            {
+                Id = ReadInt(reader, 0),
+                CreatedAt = ReadString(reader, 1),
+                AttendanceRate = attendanceRate,
+                CurrentAverageGrade = ReadDecimal(reader, 4),
+                AssignmentCompletionRate = (float)ReadDecimal(reader, 5),
+                OnTimeCompletionRate = (float)ReadDecimal(reader, 6),
+                PreviousFinalGrade = hasPreviousGrade ? ReadDecimal(reader, 8) : null,
+                ExpertFormulaPrediction = (float)ReadDecimal(reader, 9),
+                SdcaPrediction = (float)ReadDecimal(reader, 10),
+                FastForestPrediction = (float)ReadDecimal(reader, 11),
+                ActualFinalGrade = hasActualGrade ? ReadDecimal(reader, 13) : null
+            });
         }
 
         return rows;
