@@ -1,10 +1,56 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.Sqlite;
 using StudentPerformance.Web.Data;
 using StudentPerformance.Web.Security;
 using StudentPerformance.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// MonsterASP.NET keeps a writable private folder next to the website's wwwroot.
+// Set SPP_HOSTED=true in the hosting control panel to use that folder while
+// preserving the existing per-user AppData database for local Windows runs.
+var isMonsterAspHosted = string.Equals(
+    builder.Configuration["SPP_HOSTED"],
+    "true",
+    StringComparison.OrdinalIgnoreCase);
+
+if (isMonsterAspHosted)
+{
+    var privateRoot = Path.GetFullPath(
+        Path.Combine(builder.Environment.ContentRootPath, "..", "private"));
+
+    var databaseDirectory = Path.Combine(privateRoot, "data");
+    Directory.CreateDirectory(databaseDirectory);
+
+    var databasePath = Path.Combine(databaseDirectory, "students.db");
+    builder.Configuration["ConnectionStrings:Workspace"] = new SqliteConnectionStringBuilder
+    {
+        DataSource = databasePath,
+        Mode = SqliteOpenMode.ReadWriteCreate,
+        Cache = SqliteCacheMode.Shared,
+        ForeignKeys = true,
+        DefaultTimeout = 10
+    }.ToString();
+
+    // Persist cookie and antiforgery keys outside wwwroot so logins survive
+    // app-pool recycles and deployments on MonsterASP.NET.
+    var keysPath = Path.Combine(privateRoot, "keys");
+    Directory.CreateDirectory(keysPath);
+
+    builder.Services.AddDataProtection()
+        .SetApplicationName("StudentPerformancePredictor")
+        .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
+        .SetDefaultKeyLifetime(TimeSpan.FromDays(90));
+
+    // Do not retain the localhost-only AllowedHosts value from appsettings.json.
+    // The value can be overridden in the hosting panel when the domain changes.
+    var allowedHosts = builder.Configuration["SPP_ALLOWED_HOSTS"];
+    builder.Configuration["AllowedHosts"] = string.IsNullOrWhiteSpace(allowedHosts)
+        ? "math.flyasp.net"
+        : allowedHosts;
+}
 
 builder.Services.AddRazorPages(options =>
 {
@@ -30,7 +76,10 @@ builder.Services
         options.Cookie.Name = ".StudentPerformance.Teacher.Auth";
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        // On the public host, cookies must only travel over HTTPS.
+        options.Cookie.SecurePolicy = isMonsterAspHosted
+            ? CookieSecurePolicy.Always
+            : CookieSecurePolicy.SameAsRequest;
         options.LoginPath = "/Login";
         options.AccessDeniedPath = "/AccessDenied";
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
@@ -64,6 +113,11 @@ else
     app.UseExceptionHandler("/Error");
 }
 
+if (isMonsterAspHosted)
+{
+    app.UseHsts();
+}
+
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -80,10 +134,12 @@ app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", application = "Student Performance Predictor" }));
 app.MapRazorPages();
 
-// Bind only to localhost. Authentication and authorization are enabled, but this
-// HTTP loopback build is still not intended for LAN or Internet exposure.
-// Configure and validate HTTPS before changing this binding.
-app.Urls.Clear();
-app.Urls.Add("http://127.0.0.1:5080");
+// Local desktop launches keep the existing loopback address. Under IIS on
+// MonsterASP.NET, let the ASP.NET Core Module supply its assigned endpoint.
+if (!isMonsterAspHosted)
+{
+    app.Urls.Clear();
+    app.Urls.Add("http://127.0.0.1:5080");
+}
 
 app.Run();
