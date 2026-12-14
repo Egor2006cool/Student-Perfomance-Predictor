@@ -207,3 +207,33 @@ h1,h2,h3,p{margin-top:0}h1{font-size:29px;letter-spacing:-.04em;margin:4px 0 7px
 
 
 .recommendation-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}
+
+
+/* Web model research workspace */
+.model-lab-disclaimer{margin-bottom:16px}
+.model-lab-tools{margin:0 0 16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.model-lab-tools>.panel{height:100%}
+.model-lab-tools .form-stack{padding-top:2px}
+.model-lab-tools .form-stack>p{font-size:11px;line-height:1.55}
+.model-lab-run-panel,.model-lab-results{margin-top:16px}
+.model-lab-progress{padding:0 20px 19px}
+.model-lab-progress-track{height:9px;border-radius:20px;background:#1e2d45;overflow:hidden}
+.model-lab-progress-track>div{height:100%;border-radius:20px;background:linear-gradient(90deg,#477cff,#35c58b);transition:width .25s ease}
+.model-lab-progress-meta{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-top:10px}
+.model-lab-progress-meta strong{font-size:11px;font-weight:600;color:#dce7fa}
+.model-lab-progress-meta span{font-size:11px;color:#91a2bd;font-variant-numeric:tabular-nums;white-space:nowrap}
+.model-lab-cancel{margin-top:12px}
+.model-lab-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:0 18px 17px}
+.model-lab-summary-grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.model-lab-summary-grid>div{min-width:0;border:1px solid #263a59;background:#14233b;border-radius:10px;padding:11px 13px}
+.model-lab-summary-grid small{display:block;color:#91a2bd;font-size:10px}
+.model-lab-summary-grid strong{display:block;color:#edf3ff;font-size:19px;margin-top:2px;font-variant-numeric:tabular-nums}
+.model-lab-results .table-wrap table{min-width:760px}
+.model-lab-results .table-wrap td,.model-lab-results .table-wrap th{white-space:nowrap}
+.model-lab-results .table-wrap td:first-child{white-space:normal;min-width:150px}
+.model-lab-methodology{padding:16px 19px 19px;border-top:1px solid #263650}
+.model-lab-methodology strong{display:block;font-size:12px;margin-bottom:8px;color:#dce7fa}
+.model-lab-methodology p{font-size:10px;line-height:1.6;margin:4px 0;color:#91a2bd}
+.model-lab-methodology p strong{display:inline;font-size:10px;margin:0;color:#c5d3e8}
+@media(max-width:850px){.model-lab-tools{grid-template-columns:1fr}}
+@media(max-width:560px){.model-lab-summary-grid,.model-lab-summary-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}.model-lab-progress-meta{flex-direction:column;gap:4px}}
