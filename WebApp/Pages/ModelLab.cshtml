@@ -1,0 +1,426 @@
+@page
+@model ModelLabModel
+@using StudentPerformancePredictor.Services
+@{
+    ViewData["Title"] = "Лаборатория моделей";
+    ViewData["Section"] = "Лаборатория моделей";
+    var experiment = Model.ExperimentResult;
+    var robustness = Model.RobustnessResult;
+    var crossValidation = Model.CrossValidationResult;
+    var independent = Model.IndependentValidationResult;
+}
+<div class="page-title-row">
+    <div>
+        <div class="eyebrow">ИССЛЕДОВАНИЕ И КОНТРОЛЬ КАЧЕСТВА</div>
+        <h1>Лаборатория моделей</h1>
+        <p>Сравнение алгоритмов, проверка устойчивости и мониторинг прогнозов. Все вычисления запускаются вручную.</p>
+    </div>
+    <span class="page-count">ML.NET · 3 алгоритма</span>
+</div>
+
+@if (TempData["ModelLabError"] is string error)
+{
+    <div class="notice notice-warning compact"><div class="notice-icon">!</div><div><strong>@error</strong></div></div>
+}
+@if (TempData["ModelLabNotice"] is string notice)
+{
+    <div class="notice notice-info compact"><div class="notice-icon">i</div><div><strong>@notice</strong></div></div>
+}
+
+<section class="notice notice-info model-lab-disclaimer">
+    <div class="notice-icon">i</div>
+    <div>
+        <strong>Важно: испытания проводятся на синтетических данных</strong>
+        <p>Тестовые метрики показывают, как алгоритмы воспроизводят заданные генератором зависимости. Они не доказывают точность на реальных студентах. Реальные записи используются только в отдельном блоке мониторинга после внесения итоговых оценок.</p>
+    </div>
+</section>
+
+<div class="content-grid model-lab-tools">
+    <section class="panel">
+        <div class="panel-heading">
+            <div><h2>Сравнение трёх моделей</h2><p>Общая обучающая и тестовая выборки для всех методов</p></div>
+        </div>
+        <form method="post" asp-page-handler="RunExperiment" class="form-stack">
+            <label for="experimentScenario">Сценарий генерации</label>
+            <select id="experimentScenario" name="scenario" required>
+                <option value="WeightedControl" selected="@(Model.SelectedScenario == "WeightedControl")">Контрольный — экспертная формула</option>
+                <option value="IndependentLinear" selected="@(Model.SelectedScenario == "IndependentLinear")">Независимая линейная зависимость</option>
+                <option value="Nonlinear" selected="@(Model.SelectedScenario == "Nonlinear")">Нелинейная зависимость</option>
+            </select>
+            <p class="form-hint">Модели: экспертная формула, линейная регрессия SDCA и FastForest. После обучения рассчитываются метрики на train/test, PFI, SHAP и веса SDCA.</p>
+            <button class="btn btn-primary" type="submit">Запустить эксперимент</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading">
+            <div><h2>Проверка устойчивости</h2><p>Повторные разбиения и чувствительность FastForest</p></div>
+        </div>
+        <div class="form-stack">
+            <p>Три сценария × пять разных разбиений. Дополнительно проверяется влияние числа деревьев и листьев FastForest. Всего 40 вычислительных запусков.</p>
+            <form method="post" asp-page-handler="RunRobustness">
+                <button class="btn btn-primary" type="submit">Запустить проверку устойчивости</button>
+            </form>
+            <p class="form-hint">Вычисление может занять больше времени. Прогресс отображается ниже; выполнение можно остановить.</p>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading">
+            <div><h2>5-кратная кросс-валидация</h2><p>Пять последовательных проверочных блоков</p></div>
+        </div>
+        <form method="post" asp-page-handler="RunCrossValidation" class="form-stack">
+            <label for="crossValidationScenario">Сценарий генерации</label>
+            <select id="crossValidationScenario" name="scenario" required>
+                <option value="WeightedControl" selected="@(Model.SelectedScenario == "WeightedControl")">Контрольный — экспертная формула</option>
+                <option value="IndependentLinear" selected="@(Model.SelectedScenario == "IndependentLinear")">Независимая линейная зависимость</option>
+                <option value="Nonlinear" selected="@(Model.SelectedScenario == "Nonlinear")">Нелинейная зависимость</option>
+            </select>
+            <p class="form-hint">В каждом цикле преобразования и модели обучаются только на четырёх частях; пятая используется для проверки.</p>
+            <button class="btn btn-primary" type="submit">Запустить кросс-валидацию</button>
+        </form>
+    </section>
+
+    <section class="panel">
+        <div class="panel-heading">
+            <div><h2>Независимая проверка</h2><p>Пять новых синтетических наборов</p></div>
+        </div>
+        <div class="form-stack">
+            <p>Проверка трёх алгоритмов на новых DataSeed, которые не использовались в стандартном обучающем эксперименте. Разбиение остаётся фиксированным.</p>
+            <form method="post" asp-page-handler="RunIndependentValidation">
+                <button class="btn btn-primary" type="submit">Запустить независимую проверку</button>
+            </form>
+            <p class="form-hint">Результаты показывают воспроизводимость на других синтетических наборах, а не внешнюю проверку на реальных данных.</p>
+        </div>
+    </section>
+</div>
+
+@if (Model.CurrentRun is not null)
+{
+    <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id">
+        <div class="panel-heading">
+            <div>
+                <h2>@Model.CurrentRun.Kind switch {
+                    "experiment" => "Сравнение моделей",
+                    "robustness" => "Проверка устойчивости",
+                    "cross-validation" => "Кросс-валидация",
+                    "independent-validation" => "Независимая проверка",
+                    _ => "Вычислительная проверка"
+                }</h2>
+                <p>Запущено: @Model.CurrentRun.StartedAt.ToString("dd.MM.yyyy HH:mm:ss")</p>
+            </div>
+            <span class="status-tag @(Model.CurrentRun.Status == "Completed" ? "green" : Model.CurrentRun.Status == "Running" ? "blue" : "muted")">
+                @(Model.CurrentRun.Status == "Running" ? "Выполняется" : Model.CurrentRun.Status == "Completed" ? "Завершено" : Model.CurrentRun.Status == "Canceled" ? "Остановлено" : "Ошибка")
+            </span>
+        </div>
+        <div class="model-lab-progress">
+            <div class="model-lab-progress-track"><div id="modelLabProgressBar" style="width:@(Model.CurrentRun.ProgressPercent)%"></div></div>
+            <div class="model-lab-progress-meta">
+                <strong id="modelLabProgressText">@Model.CurrentRun.Message</strong>
+                <span id="modelLabProgressPercent">@Model.CurrentRun.ProgressPercent%</span>
+            </div>
+            @if (Model.CurrentRun.Status == "Running" && Model.CurrentRun.Kind != "experiment")
+            {
+                <form method="post" asp-page-handler="Cancel" class="model-lab-cancel">
+                    <input type="hidden" name="runId" value="@Model.CurrentRun.Id" />
+                    <button class="btn btn-secondary btn-small" type="submit">Остановить проверку</button>
+                </form>
+            }
+            else if (Model.CurrentRun.Status == "Running")
+            {
+                <p class="form-hint">Текущий сравнительный эксперимент выполняется целиком и не поддерживает прерывание внутри одного запуска.</p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.CurrentRun.Error))
+            {
+                <div class="validation-summary">@Model.CurrentRun.Error</div>
+            }
+        </div>
+    </section>
+}
+
+@if (experiment is not null)
+{
+    <section class="panel model-lab-results">
+        <div class="panel-heading"><div><h2>Результаты сравнения моделей</h2><p>@experiment.ScenarioName · DataSeed: @experiment.DataSeed · SplitSeed: @experiment.Seed · Записей: @experiment.TotalRecordCount</p></div></div>
+        <div class="model-lab-summary-grid">
+            <div><small>Обучение</small><strong>@experiment.TrainingRecordCount</strong></div>
+            <div><small>Тест</small><strong>@experiment.TestRecordCount</strong></div>
+            <div><small>Test доля</small><strong>@((experiment.TestRecordCount * 100.0 / Math.Max(1, experiment.TotalRecordCount)).ToString("F0"))%</strong></div>
+        </div>
+        <div class="panel-subheading"><div><h3>Сравнение метрик на train и test</h3><p>Основное сравнение качества выполняется по тестовым метрикам.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Модель</th><th>Метод</th><th>Train MAE</th><th>Test MAE</th><th>Train RMSE</th><th>Test RMSE</th><th>Train R²</th><th>Test R²</th></tr></thead>
+                <tbody>
+                @foreach (var item in experiment.Evaluations)
+                {
+                    <tr>
+                        <td><strong>@item.ModelName</strong></td><td>@item.ModelType</td>
+                        <td>@item.TrainMAE.ToString("F4")</td><td><strong>@item.MAE.ToString("F4")</strong></td>
+                        <td>@item.TrainRMSE.ToString("F4")</td><td><strong>@item.RMSE.ToString("F4")</strong></td>
+                        <td>@item.TrainR2.ToString("F4")</td><td><strong>@item.R2.ToString("F4")</strong></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-subheading"><div><h3>Permutation Feature Importance (PFI)</h3><p>Изменение качества после перемешивания одного признака; это чувствительность модели, а не причинное влияние.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Признак</th><th>SDCA ΔR²</th><th>SDCA ΔMAE</th><th>SDCA доля</th><th>FastForest ΔR²</th><th>FastForest ΔMAE</th><th>FastForest доля</th></tr></thead>
+                <tbody>
+                @foreach (var feature in experiment.LinearFeatureImportance)
+                {
+                    var forest = experiment.FastForestFeatureImportance.FirstOrDefault(x => x.FeatureKey == feature.FeatureKey);
+                    <tr>
+                        <td><strong>@feature.DisplayName</strong></td>
+                        <td>@feature.DeltaR2.ToString("+0.0000;-0.0000;0.0000")</td>
+                        <td>@feature.DeltaMAE.ToString("+0.0000;-0.0000;0.0000")</td>
+                        <td>@feature.NormalizedSharePercent.ToString("F1")%</td>
+                        <td>@(forest is null ? "—" : forest.DeltaR2.ToString("+0.0000;-0.0000;0.0000"))</td>
+                        <td>@(forest is null ? "—" : forest.DeltaMAE.ToString("+0.0000;-0.0000;0.0000"))</td>
+                        <td>@(forest is null ? "—" : forest.NormalizedSharePercent.ToString("F1") + "%")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-subheading"><div><h3>Дополнительная важность признаков</h3><p>Gain FastForest — вклад разбиений деревьев регрессии; SHAP — средняя абсолютная величина значений Шепли на выбранном фоне.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Признак / группа</th><th>FastForest gain</th><th>Доля gain</th><th>SDCA |SHAP|</th><th>FastForest |SHAP|</th></tr></thead>
+                <tbody>
+                @foreach (var gain in experiment.FastForestSplitGainImportance)
+                {
+                    var sdcaShap = experiment.ShapFeatureImportance.FirstOrDefault(x => x.ModelName == "SDCA" && x.FeatureKey == gain.FeatureKey);
+                    var forestShap = experiment.ShapFeatureImportance.FirstOrDefault(x => x.ModelName == "FastForest" && x.FeatureKey == gain.FeatureKey);
+                    <tr>
+                        <td><strong>@gain.DisplayName</strong></td>
+                        <td>@gain.SplitGain.ToString("F4")</td><td>@gain.SharePercent.ToString("F1")%</td>
+                        <td>@(sdcaShap is null ? "—" : sdcaShap.MeanAbsoluteShapValue.ToString("F4"))</td>
+                        <td>@(forestShap is null ? "—" : forestShap.MeanAbsoluteShapValue.ToString("F4"))</td>
+                    </tr>
+                }
+                @foreach (var shap in experiment.ShapFeatureImportance.Where(x => x.FeatureKey == "shap_group_4"))
+                {
+                    <tr><td><strong>SHAP: предыдущая оценка + наличие (@shap.ModelName)</strong></td><td>—</td><td>—</td><td colspan="2">@shap.MeanAbsoluteShapValue.ToString("F4")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-subheading"><div><h3>Коэффициенты SDCA</h3><p>Вес показывает изменение прогноза при увеличении нормализованного признака на одно стандартное отклонение при прочих равных.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Признак</th><th>Вес на 1 SD</th></tr></thead>
+                <tbody>
+                @foreach (var weight in experiment.LinearModelWeights)
+                {
+                    <tr><td><strong>@weight.DisplayName</strong></td><td>@weight.Weight.ToString("+0.0000;-0.0000;0.0000")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="model-lab-methodology">
+            <strong>Методика и ограничения</strong>
+            <p>@experiment.ScenarioDescription</p>
+            <p>Целевая зависимость: @experiment.TargetFormulaDescription</p>
+            <p>Источник данных: @experiment.DataSourceDescription</p>
+            @foreach (var item in experiment.Evaluations)
+            {
+                <p><strong>@item.ModelName:</strong> @item.Notes</p>
+            }
+            <p>@experiment.MethodologyNotice</p>
+            <p>Train и test разделены до обучения. Если Train заметно лучше Test, это может указывать на переобучение. PFI, Gain и SHAP описывают поведение модели, но не устанавливают причинность.</p>
+        </div>
+    </section>
+}
+
+@if (robustness is not null)
+{
+    <section class="panel model-lab-results">
+        <div class="panel-heading"><div><h2>Результаты проверки устойчивости</h2><p>@robustness.CompletedExperimentCount вычислительных запусков · DataSeed: @robustness.DataSeed · SplitSeed: @string.Join(", ", robustness.Seeds)</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Сценарий</th><th>Модель</th><th>Запусков</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th></tr></thead>
+                <tbody>
+                @foreach (var item in robustness.Summaries)
+                {
+                    <tr>
+                        <td>@item.ScenarioShortName</td><td><strong>@item.ModelShortName</strong></td><td>@item.Statistics.RunCount</td>
+                        <td>@item.Statistics.MeanMAE.ToString("F4") ± @item.Statistics.StandardDeviationMAE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanRMSE.ToString("F4") ± @item.Statistics.StandardDeviationRMSE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanR2.ToString("F4") ± @item.Statistics.StandardDeviationR2.ToString("F4")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-subheading"><div><h3>Чувствительность FastForest</h3><p>Проверка числа деревьев и листьев на нелинейном сценарии.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Деревьев</th><th>Листьев</th><th>Мин. примеров в листе</th><th>MAE ± SD</th><th>RMSE ± SD</th><th>R² ± SD</th></tr></thead>
+                <tbody>
+                @foreach (var item in robustness.FastForestSensitivity)
+                {
+                    <tr><td>@item.NumberOfTrees</td><td>@item.NumberOfLeaves</td><td>@item.MinimumExampleCountPerLeaf</td>
+                        <td>@item.Statistics.MeanMAE.ToString("F4") ± @item.Statistics.StandardDeviationMAE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanRMSE.ToString("F4") ± @item.Statistics.StandardDeviationRMSE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanR2.ToString("F4") ± @item.Statistics.StandardDeviationR2.ToString("F4")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="model-lab-methodology"><p>@robustness.MethodologyNotice</p><p>Стандартное отклонение описывает разброс результатов между повторными разбиениями; тестовые фрагменты могут пересекаться, поэтому это не доверительный интервал.</p></div>
+    </section>
+}
+
+@if (crossValidation is not null)
+{
+    <section class="panel model-lab-results">
+        <div class="panel-heading"><div><h2>Результаты 5-кратной кросс-валидации</h2><p>@crossValidation.ScenarioName · записей: @crossValidation.TotalRecordCount · DataSeed: @crossValidation.DataSeed · FoldSeed: @crossValidation.FoldSeed</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Модель</th><th>Блоков</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th><th>MAE min–max</th></tr></thead>
+                <tbody>
+                @foreach (var item in crossValidation.Summaries)
+                {
+                    <tr><td><strong>@item.ModelName</strong></td><td>@item.FoldCount</td>
+                        <td>@item.MeanMAE.ToString("F4") ± @item.StandardDeviationMAE.ToString("F4")</td>
+                        <td>@item.MeanRMSE.ToString("F4") ± @item.StandardDeviationRMSE.ToString("F4")</td>
+                        <td>@item.MeanR2.ToString("F4") ± @item.StandardDeviationR2.ToString("F4")</td>
+                        <td>@item.MinimumMAE.ToString("F4") – @item.MaximumMAE.ToString("F4")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="panel-subheading"><div><h3>Метрики по каждому блоку</h3><p>В каждой строке тестовая часть проверяется всеми тремя методами.</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Блок</th><th>Модель</th><th>Обучение</th><th>Тест</th><th>MAE</th><th>RMSE</th><th>R²</th></tr></thead>
+                <tbody>
+                @foreach (var fold in crossValidation.Folds)
+                {
+                    @foreach (var metric in fold.Metrics)
+                    {
+                        <tr><td>@fold.FoldNumber</td><td><strong>@metric.ModelName</strong></td><td>@metric.TrainingRecordCount</td><td>@metric.TestRecordCount</td><td>@metric.MAE.ToString("F4")</td><td>@metric.RMSE.ToString("F4")</td><td>@metric.R2.ToString("F4")</td></tr>
+                    }
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="model-lab-methodology"><p>@crossValidation.MethodologyNotice</p></div>
+    </section>
+}
+
+@if (independent is not null)
+{
+    <section class="panel model-lab-results">
+        <div class="panel-heading"><div><h2>Результаты независимой проверки</h2><p>DataSeed: @string.Join(", ", independent.Seeds) · SplitSeed: @independent.SplitSeed · FastForest: @independent.FastForestNumberOfTrees деревьев / @independent.FastForestNumberOfLeaves листьев</p></div></div>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Модель</th><th>Наборов</th><th>MAE среднее ± SD</th><th>RMSE среднее ± SD</th><th>R² среднее ± SD</th></tr></thead>
+                <tbody>
+                @foreach (var item in independent.Summaries)
+                {
+                    <tr><td><strong>@item.ModelShortName</strong></td><td>@item.Statistics.RunCount</td>
+                        <td>@item.Statistics.MeanMAE.ToString("F4") ± @item.Statistics.StandardDeviationMAE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanRMSE.ToString("F4") ± @item.Statistics.StandardDeviationRMSE.ToString("F4")</td>
+                        <td>@item.Statistics.MeanR2.ToString("F4") ± @item.Statistics.StandardDeviationR2.ToString("F4")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <div class="model-lab-methodology"><p>@independent.MethodologyNotice</p></div>
+    </section>
+}
+
+<section class="panel model-lab-results">
+    <div class="panel-heading">
+        <div><h2>Мониторинг веб-прогнозов</h2><p>Сдвиг входных признаков и изменения ошибок по более ранним и поздним сохранённым прогнозам.</p></div>
+        <span class="chip">@Model.Monitoring.TotalSnapshotCount снимков</span>
+    </div>
+    <div class="model-lab-summary-grid model-lab-summary-grid-4">
+        <div><small>Пакетов расчёта</small><strong>@Model.Monitoring.BatchCount</strong></div>
+        <div><small>Раннее окно</small><strong>@Model.Monitoring.BaselineSnapshotCount</strong></div>
+        <div><small>Позднее окно</small><strong>@Model.Monitoring.RecentSnapshotCount</strong></div>
+        <div><small>С фактической оценкой</small><strong>@Model.Monitoring.EvaluatedSnapshotCount</strong></div>
+    </div>
+    <div class="panel-subheading"><div><h3>Сдвиг входных признаков</h3><p>SMD — стандартизированная разница средних; описательный индикатор, не формальный статистический тест.</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Признак</th><th>Ранняя n</th><th>Поздняя n</th><th>Среднее раннее</th><th>Среднее позднее</th><th>Разница</th><th>SMD</th><th>Статус</th></tr></thead>
+            <tbody>
+            @if (Model.Monitoring.FeatureShifts.Count == 0)
+            {
+                <tr><td colspan="8" class="empty-cell">Пока нет данных для анализа.</td></tr>
+            }
+            @foreach (var item in Model.Monitoring.FeatureShifts)
+            {
+                <tr><td><strong>@item.FeatureName</strong></td><td>@item.BaselineCount</td><td>@item.RecentCount</td>
+                    <td>@(item.BaselineMean.HasValue ? item.BaselineMean.Value.ToString("F3") : "—")</td>
+                    <td>@(item.RecentMean.HasValue ? item.RecentMean.Value.ToString("F3") : "—")</td>
+                    <td>@(item.Difference.HasValue ? item.Difference.Value.ToString("+0.000;-0.000;0.000") : "—")</td>
+                    <td>@(item.StandardizedDifference.HasValue ? item.StandardizedDifference.Value.ToString("+0.000;-0.000;0.000") : "—")</td>
+                    <td><span class="status-tag @(item.IsAvailable ? "green" : "muted")">@(item.IsAvailable ? "Рассчитано" : "Недостаточно данных")</span></td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="panel-subheading"><div><h3>Изменение ошибок прогнозов</h3><p>Рассчитывается только по записям, для которых внесена фактическая итоговая оценка.</p></div></div>
+    <div class="table-wrap">
+        <table>
+            <thead><tr><th>Модель</th><th>Ранняя n</th><th>Поздняя n</th><th>MAE раннее</th><th>MAE позднее</th><th>Δ MAE</th><th>RMSE раннее</th><th>RMSE позднее</th><th>Δ RMSE</th><th>Bias раннее</th><th>Bias позднее</th><th>Статус</th></tr></thead>
+            <tbody>
+            @foreach (var item in Model.Monitoring.ErrorTrends)
+            {
+                <tr><td><strong>@item.ModelName</strong></td><td>@item.BaselineCount</td><td>@item.RecentCount</td>
+                    <td>@(item.BaselineMae.HasValue ? item.BaselineMae.Value.ToString("F4") : "—")</td>
+                    <td>@(item.RecentMae.HasValue ? item.RecentMae.Value.ToString("F4") : "—")</td>
+                    <td>@(item.MaeChange.HasValue ? item.MaeChange.Value.ToString("+0.0000;-0.0000;0.0000") : "—")</td>
+                    <td>@(item.BaselineRmse.HasValue ? item.BaselineRmse.Value.ToString("F4") : "—")</td>
+                    <td>@(item.RecentRmse.HasValue ? item.RecentRmse.Value.ToString("F4") : "—")</td>
+                    <td>@(item.RmseChange.HasValue ? item.RmseChange.Value.ToString("+0.0000;-0.0000;0.0000") : "—")</td>
+                    <td>@(item.BaselineBias.HasValue ? item.BaselineBias.Value.ToString("+0.0000;-0.0000;0.0000") : "—")</td>
+                    <td>@(item.RecentBias.HasValue ? item.RecentBias.Value.ToString("+0.0000;-0.0000;0.0000") : "—")</td>
+                    <td><span class="status-tag @(item.IsAvailable ? "green" : "muted")">@(item.IsAvailable ? "Рассчитано" : "Недостаточно данных")</span></td></tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="model-lab-methodology"><p>@Model.Monitoring.MethodologyNotice</p></div>
+</section>
+
+@section Scripts {
+@if (Model.CurrentRun?.Status == "Running")
+{
+    <script>
+        (() => {
+            const runId = "@Model.CurrentRun.Id";
+            const url = "@Url.Page("/ModelLab", "Status")&runId=" + encodeURIComponent(runId);
+            const bar = document.getElementById("modelLabProgressBar");
+            const text = document.getElementById("modelLabProgressText");
+            const percent = document.getElementById("modelLabProgressPercent");
+
+            async function poll() {
+                try {
+                    const response = await fetch(url, { cache: "no-store" });
+                    if (!response.ok) return;
+                    const state = await response.json();
+                    if (bar) bar.style.width = state.progressPercent + "%";
+                    if (text) text.textContent = state.error || state.message;
+                    if (percent) percent.textContent = state.progressPercent + "%";
+                    if (state.finished) {
+                        window.location.reload();
+                        return;
+                    }
+                } catch (_) {
+                    // A transient polling error does not cancel the server-side run.
+                }
+                window.setTimeout(poll, 1200);
+            }
+
+            window.setTimeout(poll, 800);
+        })();
+    </script>
+}
+}
