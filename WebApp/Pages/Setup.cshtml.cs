@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc;
@@ -11,22 +13,40 @@ public sealed class SetupModel : PageModel
 {
     private readonly LocalAuthenticationService _authentication;
     private readonly WorkspaceAuditService _audit;
+    private readonly IConfiguration _configuration;
 
-    public SetupModel(LocalAuthenticationService authentication, WorkspaceAuditService audit)
+    public SetupModel(
+        LocalAuthenticationService authentication,
+        WorkspaceAuditService audit,
+        IConfiguration configuration)
     {
         _authentication = authentication;
         _audit = audit;
+        _configuration = configuration;
     }
 
     [BindProperty] public string UserName { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
     [BindProperty] public string ConfirmPassword { get; set; } = "";
+    [BindProperty] public string SetupKey { get; set; } = "";
 
     public string? ErrorMessage { get; private set; }
+
+    public bool RequiresSetupKey =>
+        string.Equals(_configuration["SPP_HOSTED"], "true", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsSetupAvailable =>
+        !RequiresSetupKey || !string.IsNullOrWhiteSpace(_configuration["SPP_INITIAL_SETUP_KEY"]);
 
     public IActionResult OnGet()
     {
         if (_authentication.HasUsers) return RedirectToPage("/Login");
+
+        if (!IsSetupAvailable)
+        {
+            ErrorMessage = "Первоначальная настройка пока отключена. Владелец сайта должен задать секрет SPP_INITIAL_SETUP_KEY в панели хостинга.";
+        }
+
         return Page();
     }
 
@@ -34,11 +54,25 @@ public sealed class SetupModel : PageModel
     {
         if (_authentication.HasUsers) return RedirectToPage("/Login");
 
+        if (!IsSetupAvailable)
+        {
+            ErrorMessage = "Первоначальная настройка пока отключена. Владелец сайта должен задать секрет SPP_INITIAL_SETUP_KEY в панели хостинга.";
+            ClearPasswords();
+            return Page();
+        }
+
+        if (RequiresSetupKey && !IsValidSetupKey())
+        {
+            ErrorMessage = "Неверный ключ первоначальной настройки.";
+            SetupKey = "";
+            ClearPasswords();
+            return Page();
+        }
+
         if (!string.Equals(Password, ConfirmPassword, StringComparison.Ordinal))
         {
             ErrorMessage = "Пароли не совпадают.";
-            Password = "";
-            ConfirmPassword = "";
+            ClearPasswords();
             return Page();
         }
 
@@ -66,9 +100,26 @@ public sealed class SetupModel : PageModel
         catch (Exception ex)
         {
             ErrorMessage = ex.Message;
-            Password = "";
-            ConfirmPassword = "";
+            ClearPasswords();
             return Page();
         }
+    }
+
+    private bool IsValidSetupKey()
+    {
+        var expected = _configuration["SPP_INITIAL_SETUP_KEY"];
+        if (string.IsNullOrEmpty(expected) || string.IsNullOrEmpty(SetupKey) || SetupKey.Length > 512)
+            return false;
+
+        var expectedBytes = Encoding.UTF8.GetBytes(expected);
+        var suppliedBytes = Encoding.UTF8.GetBytes(SetupKey);
+        return expectedBytes.Length == suppliedBytes.Length
+            && CryptographicOperations.FixedTimeEquals(expectedBytes, suppliedBytes);
+    }
+
+    private void ClearPasswords()
+    {
+        Password = "";
+        ConfirmPassword = "";
     }
 }
