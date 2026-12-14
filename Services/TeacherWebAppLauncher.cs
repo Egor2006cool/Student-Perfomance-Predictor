@@ -80,7 +80,7 @@ namespace StudentPerformancePredictor.Services
                     output = output.Substring(output.Length - 3000);
 
                 string details = string.IsNullOrWhiteSpace(output)
-                    ? "Процесс не вывел диагностический текст."
+                    ? "Вывод веб-сервера не перехватывался: сервер запускается отдельно от краткоживущего загрузчика."
                     : output;
 
                 if (!string.IsNullOrWhiteSpace(_launchLogPath))
@@ -130,30 +130,26 @@ namespace StudentPerformancePredictor.Services
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8
+                    // Do not redirect child output to pipes owned by this short-lived
+                    // launcher. The web server must remain independent after this EXE exits.
+                    RedirectStandardOutput = false,
+                    RedirectStandardError = false
                 };
 
                 ResetLaunchLog(webDirectory, command);
                 _ownedProcess = new Process { StartInfo = startInfo };
-                _ownedProcess.OutputDataReceived += (sender, args) =>
-                    CaptureProcessOutput(args.Data, false);
-                _ownedProcess.ErrorDataReceived += (sender, args) =>
-                    CaptureProcessOutput(args.Data, true);
 
                 if (!_ownedProcess.Start())
                     return "Windows не смог запустить веб-сервер. " + GetDiagnosticDetails();
 
-                _ownedProcess.BeginOutputReadLine();
-                _ownedProcess.BeginErrorReadLine();
+                CaptureProcessOutput("Запущен процесс веб-сервера. PID: " + _ownedProcess.Id, false);
 
                 // Wait up to 45 seconds for Kestrel to become responsive.
                 for (int attempt = 0; attempt < 90; attempt++)
                 {
                     if (await IsReadyAsync())
                     {
+                        CaptureProcessOutput("Проверка /health завершилась успешно. Веб-сервер готов.", false);
                         OpenBrowser();
                         return null;
                     }
@@ -184,6 +180,30 @@ namespace StudentPerformancePredictor.Services
                 return "Не удалось запустить веб-кабинет: " + ex.Message +
                        Environment.NewLine + details;
             }
+        }
+
+        /// <summary>
+        /// Opens the local web application and releases ownership of the server
+        /// process so this desktop launcher can exit without stopping the website.
+        /// </summary>
+        public async Task<string> OpenAndDetachAsync()
+        {
+            string error = await OpenAsync();
+            if (string.IsNullOrWhiteSpace(error))
+                DetachOwnedProcess();
+
+            return error;
+        }
+
+        private void DetachOwnedProcess()
+        {
+            if (_ownedProcess == null)
+                return;
+
+            // Disposing Process closes only this launcher's OS handles. It does not
+            // terminate the independent web-server process.
+            _ownedProcess.Dispose();
+            _ownedProcess = null;
         }
 
         private static string FindPublishedWebExecutable()
