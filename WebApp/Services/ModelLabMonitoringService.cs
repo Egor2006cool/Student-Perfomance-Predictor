@@ -36,6 +36,8 @@ public sealed class ModelLabErrorTrend
 public sealed class ModelLabMonitoringResult
 {
     public int TotalSnapshotCount { get; set; }
+    public int WebSnapshotCount { get; set; }
+    public int LegacyPairedCount { get; set; }
     public int BatchCount { get; set; }
     public int BaselineBatchCount { get; set; }
     public int RecentBatchCount { get; set; }
@@ -49,10 +51,31 @@ public sealed class ModelLabMonitoringResult
     public string MethodologyNotice { get; set; } = "";
 }
 
+/// <summary>
+/// Descriptive monitoring over both new journal snapshots and paired forecasts
+/// stored by the former desktop laboratory. It does not retrain any model.
+/// </summary>
 public sealed class ModelLabMonitoringService
 {
     private const int MinimumFeatureWindowSize = 10;
     private const int MinimumLabeledWindowSize = 5;
+
+    private sealed class Observation
+    {
+        public string BatchKey { get; init; } = "";
+        public string CreatedAt { get; init; } = "";
+        public int Id { get; init; }
+        public bool IsLegacy { get; init; }
+        public double AttendanceRate { get; init; }
+        public double CurrentAverageGrade { get; init; }
+        public double AssignmentCompletionRate { get; init; }
+        public double OnTimeCompletionRate { get; init; }
+        public double? PreviousFinalGrade { get; init; }
+        public float ExpertPrediction { get; init; }
+        public float SdcaPrediction { get; init; }
+        public float ForestPrediction { get; init; }
+        public double? ActualFinalGrade { get; init; }
+    }
 
     private sealed class ErrorSet
     {
@@ -61,13 +84,64 @@ public sealed class ModelLabMonitoringService
         public double Bias { get; init; }
     }
 
-    public ModelLabMonitoringResult Analyze(IEnumerable<ForecastSnapshotHistoryRow> source)
+    public ModelLabMonitoringResult Analyze(
+        IEnumerable<ForecastSnapshotHistoryRow> webSource,
+        IEnumerable<LegacyPairedForecastRow> legacySource)
     {
-        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(webSource);
+        ArgumentNullException.ThrowIfNull(legacySource);
 
-        var records = source
+        var webRecords = webSource
             .Where(x => x is not null)
+            .Select(x => new Observation
+            {
+                BatchKey = "web:" + x.SnapshotBatchId,
+                CreatedAt = x.CreatedAt,
+                Id = x.Id,
+                IsLegacy = false,
+                AttendanceRate = x.AttendanceRate,
+                CurrentAverageGrade = (double)x.CurrentAverageGrade,
+                AssignmentCompletionRate = x.AssignmentCompletionRate,
+                OnTimeCompletionRate = x.OnTimeCompletionRate,
+                PreviousFinalGrade = x.PreviousFinalGrade.HasValue
+                    ? (double)x.PreviousFinalGrade.Value
+                    : null,
+                ExpertPrediction = x.ExpertFormulaPrediction,
+                SdcaPrediction = x.SdcaPrediction,
+                ForestPrediction = x.FastForestPrediction,
+                ActualFinalGrade = x.ActualFinalGrade.HasValue
+                    ? (double)x.ActualFinalGrade.Value
+                    : null
+            });
+
+        // Each old paired forecast is one indivisible historical case. The legacy
+        // table has no batch id, so use its row id as a unique batch key.
+        var legacyRecords = legacySource
+            .Where(x => x is not null)
+            .Select(x => new Observation
+            {
+                BatchKey = "legacy:" + x.Id,
+                CreatedAt = x.CreatedAt,
+                Id = x.Id,
+                IsLegacy = true,
+                AttendanceRate = x.AttendanceRate,
+                CurrentAverageGrade = (double)x.CurrentAverageGrade,
+                AssignmentCompletionRate = x.AssignmentCompletionRate,
+                OnTimeCompletionRate = x.OnTimeCompletionRate,
+                PreviousFinalGrade = x.PreviousFinalGrade.HasValue
+                    ? (double)x.PreviousFinalGrade.Value
+                    : null,
+                ExpertPrediction = x.ExpertFormulaPrediction,
+                SdcaPrediction = x.SdcaPrediction,
+                ForestPrediction = x.FastForestPrediction,
+                ActualFinalGrade = x.ActualFinalGrade.HasValue
+                    ? (double)x.ActualFinalGrade.Value
+                    : null
+            });
+
+        var records = webRecords.Concat(legacyRecords)
             .OrderBy(x => x.CreatedAt, StringComparer.Ordinal)
+            .ThenBy(x => x.IsLegacy ? 0 : 1)
             .ThenBy(x => x.Id)
             .ToList();
 
@@ -75,17 +149,22 @@ public sealed class ModelLabMonitoringService
         {
             return new ModelLabMonitoringResult
             {
-                MethodologyNotice = "В веб-журналах пока нет сохранённых снимков прогнозов. Сначала сформируйте прогнозы в журнале. Для анализа ошибок дополнительно внесите фактические итоговые оценки."
+                FeatureShifts = Array.Empty<ModelLabFeatureShift>(),
+                ErrorTrends = Array.Empty<ModelLabErrorTrend>(),
+                MethodologyNotice =
+                    "История пока не содержит сравнительных прогнозов. Мониторинг начнёт рассчитываться после появления снимков веб-журналов или парных прогнозов старой настольной лаборатории."
             };
         }
 
-        // All students calculated in one journal operation share SnapshotBatchId.
-        // Keep each batch together so that the time split never divides one operation.
+        // All students calculated in one web journal operation share SnapshotBatchId.
+        // Keep each batch together so the time split never divides one operation.
         var batches = records
-            .GroupBy(x => x.SnapshotBatchId)
+            .GroupBy(x => x.BatchKey, StringComparer.Ordinal)
             .Select(g => new
             {
-                FirstCreatedAt = g.Select(x => x.CreatedAt).OrderBy(x => x, StringComparer.Ordinal).First(),
+                FirstCreatedAt = g.Select(x => x.CreatedAt)
+                    .OrderBy(x => x, StringComparer.Ordinal)
+                    .First(),
                 FirstId = g.Min(x => x.Id),
                 Rows = g.OrderBy(x => x.Id).ToList()
             })
@@ -103,6 +182,8 @@ public sealed class ModelLabMonitoringService
         return new ModelLabMonitoringResult
         {
             TotalSnapshotCount = records.Count,
+            WebSnapshotCount = records.Count(x => !x.IsLegacy),
+            LegacyPairedCount = records.Count(x => x.IsLegacy),
             BatchCount = batches.Count,
             BaselineBatchCount = split,
             RecentBatchCount = batches.Count - split,
@@ -114,31 +195,38 @@ public sealed class ModelLabMonitoringService
             FeatureShifts = BuildFeatureShifts(baseline, recent),
             ErrorTrends = BuildErrorTrends(baselineEvaluated, recentEvaluated),
             MethodologyNotice = BuildNotice(
-                records.Count, batches.Count, baseline.Count, recent.Count,
-                allEvaluated.Count, baselineEvaluated.Count, recentEvaluated.Count)
+                records.Count,
+                records.Count(x => !x.IsLegacy),
+                records.Count(x => x.IsLegacy),
+                batches.Count,
+                baseline.Count,
+                recent.Count,
+                allEvaluated.Count,
+                baselineEvaluated.Count,
+                recentEvaluated.Count)
         };
     }
 
     private static IReadOnlyList<ModelLabFeatureShift> BuildFeatureShifts(
-        IReadOnlyList<ForecastSnapshotHistoryRow> baseline,
-        IReadOnlyList<ForecastSnapshotHistoryRow> recent)
+        IReadOnlyList<Observation> baseline,
+        IReadOnlyList<Observation> recent)
     {
         var result = new List<ModelLabFeatureShift>();
         AddFeature(result, "Посещаемость, %",
-            baseline.Select(x => (double)x.AttendanceRate),
-            recent.Select(x => (double)x.AttendanceRate));
+            baseline.Select(x => x.AttendanceRate),
+            recent.Select(x => x.AttendanceRate));
         AddFeature(result, "Текущий средний балл",
-            baseline.Select(x => (double)x.CurrentAverageGrade),
-            recent.Select(x => (double)x.CurrentAverageGrade));
+            baseline.Select(x => x.CurrentAverageGrade),
+            recent.Select(x => x.CurrentAverageGrade));
         AddFeature(result, "Выполнение заданий, %",
-            baseline.Select(x => (double)x.AssignmentCompletionRate),
-            recent.Select(x => (double)x.AssignmentCompletionRate));
+            baseline.Select(x => x.AssignmentCompletionRate),
+            recent.Select(x => x.AssignmentCompletionRate));
         AddFeature(result, "Своевременность сдачи, %",
-            baseline.Select(x => (double)x.OnTimeCompletionRate),
-            recent.Select(x => (double)x.OnTimeCompletionRate));
+            baseline.Select(x => x.OnTimeCompletionRate),
+            recent.Select(x => x.OnTimeCompletionRate));
         AddFeature(result, "Предыдущая итоговая оценка",
-            baseline.Where(x => x.PreviousFinalGrade.HasValue).Select(x => (double)x.PreviousFinalGrade!.Value),
-            recent.Where(x => x.PreviousFinalGrade.HasValue).Select(x => (double)x.PreviousFinalGrade!.Value));
+            baseline.Where(x => x.PreviousFinalGrade.HasValue).Select(x => x.PreviousFinalGrade!.Value),
+            recent.Where(x => x.PreviousFinalGrade.HasValue).Select(x => x.PreviousFinalGrade!.Value));
         AddFeature(result, "Наличие предыдущей оценки, %",
             baseline.Select(x => x.PreviousFinalGrade.HasValue ? 100d : 0d),
             recent.Select(x => x.PreviousFinalGrade.HasValue ? 100d : 0d));
@@ -189,23 +277,22 @@ public sealed class ModelLabMonitoringService
     }
 
     private static IReadOnlyList<ModelLabErrorTrend> BuildErrorTrends(
-        IReadOnlyList<ForecastSnapshotHistoryRow> baseline,
-        IReadOnlyList<ForecastSnapshotHistoryRow> recent)
+        IReadOnlyList<Observation> baseline,
+        IReadOnlyList<Observation> recent)
     {
         return new[]
         {
-            BuildTrend("Экспертная формула", baseline, recent,
-                x => x.ExpertFormulaPrediction),
+            BuildTrend("Экспертная формула", baseline, recent, x => x.ExpertPrediction),
             BuildTrend("SDCA", baseline, recent, x => x.SdcaPrediction),
-            BuildTrend("FastForest", baseline, recent, x => x.FastForestPrediction)
+            BuildTrend("FastForest", baseline, recent, x => x.ForestPrediction)
         };
     }
 
     private static ModelLabErrorTrend BuildTrend(
         string modelName,
-        IReadOnlyList<ForecastSnapshotHistoryRow> baseline,
-        IReadOnlyList<ForecastSnapshotHistoryRow> recent,
-        Func<ForecastSnapshotHistoryRow, float> prediction)
+        IReadOnlyList<Observation> baseline,
+        IReadOnlyList<Observation> recent,
+        Func<Observation, float> prediction)
     {
         var oldValues = baseline.Where(x => x.ActualFinalGrade.HasValue).ToList();
         var newValues = recent.Where(x => x.ActualFinalGrade.HasValue).ToList();
@@ -238,8 +325,8 @@ public sealed class ModelLabMonitoringService
     }
 
     private static ErrorSet CalculateErrors(
-        IReadOnlyList<ForecastSnapshotHistoryRow> rows,
-        Func<ForecastSnapshotHistoryRow, float> prediction)
+        IReadOnlyList<Observation> rows,
+        Func<Observation, float> prediction)
     {
         double absolute = 0d;
         double squared = 0d;
@@ -247,7 +334,7 @@ public sealed class ModelLabMonitoringService
 
         foreach (var row in rows)
         {
-            double error = (double)row.ActualFinalGrade!.Value - prediction(row);
+            double error = row.ActualFinalGrade!.Value - prediction(row);
             absolute += Math.Abs(error);
             squared += error * error;
             bias += error;
@@ -271,14 +358,22 @@ public sealed class ModelLabMonitoringService
     }
 
     private static string BuildNotice(
-        int total, int batches, int baseline, int recent,
-        int evaluated, int baselineEvaluated, int recentEvaluated)
+        int total,
+        int webCount,
+        int legacyCount,
+        int batches,
+        int baseline,
+        int recent,
+        int evaluated,
+        int baselineEvaluated,
+        int recentEvaluated)
     {
-        return "Мониторинг использует только снимки прогнозов, сохранённые в веб-журналах. Записи одной операции расчёта (SnapshotBatchId) не разделяются между временными окнами. " +
-            "Более ранняя и более поздняя части определяются по времени создания снимка. " +
+        return "Мониторинг объединяет снимки веб-журналов и сравнительные записи старой настольной лаборатории. " +
+            "Пакеты одного веб-расчёта (SnapshotBatchId) и отдельные парные случаи старой версии не делятся между временными окнами. " +
+            "Более ранняя и более поздняя части определяются по времени создания записи. " +
             "Сдвиг признаков рассчитывается при наличии не менее 10 наблюдений в каждом окне; ошибки прогнозов — при наличии не менее 5 фактических оценок в каждом окне. " +
             "MAE и RMSE измеряются в баллах; положительное изменение означает рост ошибки в позднем окне. Смещение — факт минус прогноз: положительное значение указывает на недооценку, отрицательное — на переоценку. " +
             "Результат является описательным мониторингом, а не формальным статистическим тестом и не переобучает модели. " +
-            $"Всего снимков: {total}; партий: {batches}; раннее/позднее окна: {baseline}/{recent}; фактических оценок: {evaluated} (раннее {baselineEvaluated}, позднее {recentEvaluated}).";
+            $"Всего записей: {total} (веб: {webCount}, старая лаборатория: {legacyCount}); групп времени: {batches}; раннее/позднее окна: {baseline}/{recent}; фактических оценок: {evaluated} (раннее {baselineEvaluated}, позднее {recentEvaluated}).";
     }
 }
