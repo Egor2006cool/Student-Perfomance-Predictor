@@ -11,22 +11,27 @@ public sealed class ModelLabModel : PageModel
     private readonly ModelLabRunManager _runs;
     private readonly ModelLabMonitoringService _monitoring;
     private readonly ModelLabExportService _exports;
+    private readonly ModelLabChartService _charts;
     private readonly WorkspaceDb _db;
 
     public ModelLabModel(
         ModelLabRunManager runs,
         ModelLabMonitoringService monitoring,
         ModelLabExportService exports,
+        ModelLabChartService charts,
         WorkspaceDb db)
     {
         _runs = runs;
         _monitoring = monitoring;
         _exports = exports;
+        _charts = charts;
         _db = db;
     }
 
     public ModelLabRunSnapshot? CurrentRun { get; private set; }
     public ModelLabMonitoringResult Monitoring { get; private set; } = new();
+    public string? ActualVsPredictedChart { get; private set; }
+    public string? ResidualsChart { get; private set; }
 
     public AcademicModelExperimentResult? ExperimentResult
         => CurrentRun?.Result as AcademicModelExperimentResult;
@@ -52,6 +57,14 @@ public sealed class ModelLabModel : PageModel
 
         CurrentRun = _runs.Get(runId, CurrentUser);
         Monitoring = _monitoring.Analyze(_db.GetForecastSnapshotHistory());
+
+        if (CurrentRun?.Status == "Completed"
+            && CurrentRun.Result is AcademicModelExperimentResult experiment
+            && experiment.PredictionComparisons is not null)
+        {
+            ActualVsPredictedChart = _charts.RenderActualVsPredicted(experiment.PredictionComparisons);
+            ResidualsChart = _charts.RenderResiduals(experiment.PredictionComparisons);
+        }
     }
 
     public IActionResult OnPostRunExperiment(string? scenario)
