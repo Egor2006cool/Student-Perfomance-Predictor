@@ -250,7 +250,6 @@
     <Compile Include="Models\StudentModels.cs" />
     <Compile Include="Models\AcademicObservation.cs" />
     <Compile Include="Program.cs" />
-    <Compile Include="WebAppApplicationContext.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Services\AcademicRobustnessPdfService.cs" />
     <Compile Include="Services\ActualForecastEvaluationService.cs" />
