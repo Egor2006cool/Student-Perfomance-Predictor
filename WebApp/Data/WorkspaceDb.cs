@@ -581,6 +581,93 @@ ORDER BY y.Name DESC, p.StartDate DESC, d.Name, g.Code;";
         return rows;
     }
 
+    public int CreateJournal(int disciplineId, int groupId, int studyPeriodId, bool independentSettings)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        using (var context = connection.CreateCommand())
+        {
+            context.Transaction = transaction;
+            context.CommandText = @"
+SELECT COUNT(*)
+FROM WorkspaceDisciplines d
+JOIN WorkspaceGroups g ON g.Id = @group
+JOIN WorkspaceStudyPeriods p ON p.Id = @period
+WHERE d.Id = @discipline
+  AND d.IsArchived = 0
+  AND g.IsArchived = 0
+  AND p.IsClosed = 0;";
+            context.Parameters.AddWithValue("@discipline", disciplineId);
+            context.Parameters.AddWithValue("@group", groupId);
+            context.Parameters.AddWithValue("@period", studyPeriodId);
+
+            if (Convert.ToInt32(context.ExecuteScalar()) != 1)
+                throw new InvalidOperationException("Выберите действующую дисциплину, группу и открытый учебный период.");
+        }
+
+        using (var existing = connection.CreateCommand())
+        {
+            existing.Transaction = transaction;
+            existing.CommandText = @"
+SELECT Id, IsArchived
+FROM WorkspaceJournals
+WHERE DisciplineId = @discipline
+  AND GroupId = @group
+  AND StudyPeriodId = @period
+LIMIT 1;";
+            existing.Parameters.AddWithValue("@discipline", disciplineId);
+            existing.Parameters.AddWithValue("@group", groupId);
+            existing.Parameters.AddWithValue("@period", studyPeriodId);
+
+            using var reader = existing.ExecuteReader();
+            if (reader.Read())
+            {
+                int existingId = reader.GetInt32(0);
+                bool isArchived = reader.GetInt32(1) == 1;
+                reader.Close();
+
+                if (!isArchived)
+                    throw new InvalidOperationException("Для этой дисциплины, группы и периода учебный журнал уже существует.");
+
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText = @"
+UPDATE WorkspaceJournals
+SET IsArchived = 0, SettingsMode = @settingsMode
+WHERE Id = @id AND IsArchived = 1;";
+                restore.Parameters.AddWithValue("@settingsMode", independentSettings ? 1 : 0);
+                restore.Parameters.AddWithValue("@id", existingId);
+                restore.ExecuteNonQuery();
+
+                transaction.Commit();
+                return existingId;
+            }
+        }
+
+        using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = transaction;
+            insert.CommandText = @"
+INSERT INTO WorkspaceJournals(DisciplineId, GroupId, StudyPeriodId, SettingsMode, CreatedAt)
+VALUES(@discipline, @group, @period, @settingsMode, @createdAt);";
+            insert.Parameters.AddWithValue("@discipline", disciplineId);
+            insert.Parameters.AddWithValue("@group", groupId);
+            insert.Parameters.AddWithValue("@period", studyPeriodId);
+            insert.Parameters.AddWithValue("@settingsMode", independentSettings ? 1 : 0);
+            insert.Parameters.AddWithValue("@createdAt", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            insert.ExecuteNonQuery();
+        }
+
+        using var identity = connection.CreateCommand();
+        identity.Transaction = transaction;
+        identity.CommandText = "SELECT last_insert_rowid();";
+        int journalId = Convert.ToInt32(identity.ExecuteScalar());
+
+        transaction.Commit();
+        return journalId;
+    }
+
     public void CreateGroup(string code, string name)
     {
         string normalizedCode = (code ?? string.Empty).Trim();

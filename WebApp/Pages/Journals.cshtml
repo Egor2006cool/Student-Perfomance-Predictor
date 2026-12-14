@@ -8,11 +8,15 @@
     <div>
         <div class="eyebrow">УЧЁТ УСПЕВАЕМОСТИ</div>
         <h1>Учебные журналы</h1>
-        <p>Каждый журнал связан с дисциплиной, учебной группой и периодом.</p>
+        <p>Создавайте журналы по дисциплинам и группам, а затем ведите задания, оценки и посещаемость.</p>
     </div>
     <span class="page-count">@Model.Journals.Count журнал(ов)</span>
 </div>
 
+@if (TempData["JournalNotice"] is string notice)
+{
+    <div class="notice notice-success compact"><div class="notice-icon">✓</div><div><strong>@notice</strong></div></div>
+}
 @if (!Model.Summary.Database.Ready)
 {
     <div class="notice notice-warning">
@@ -22,36 +26,93 @@
 }
 else
 {
-    <section class="panel">
-        <div class="panel-heading">
-            <div>
-                <h2>Список журналов</h2>
-                <p>Откройте журнал, чтобы работать с заданиями, оценками и историей попыток.</p>
+    <div asp-validation-summary="All" class="validation-summary"></div>
+    <div class="content-grid journals-page-grid">
+        <section class="panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Список журналов</h2>
+                    <p>Откройте журнал, чтобы работать с заданиями, оценками и историей попыток.</p>
+                </div>
             </div>
-        </div>
-        <div class="table-wrap">
-            <table>
-                <thead>
-                    <tr><th>Дисциплина</th><th>Группа</th><th>Учебный период</th><th>Студентов</th><th>Настройки оценивания</th><th></th></tr>
-                </thead>
-                <tbody>
-                @if (Model.Journals.Count == 0)
-                {
-                    <tr><td colspan="6" class="empty-cell">Журналов пока нет. Сначала заполните группы, периоды и дисциплины.</td></tr>
-                }
-                @foreach (var item in Model.Journals)
-                {
-                    <tr>
-                        <td><strong>@item.DisciplineName</strong></td>
-                        <td>@item.GroupCode</td>
-                        <td>@item.PeriodName</td>
-                        <td>@item.StudentCount</td>
-                        <td><span class="status-tag blue">@item.SettingsMode</span></td>
-                        <td><a class="table-action" asp-page="/Journal" asp-route-id="@item.Id">Открыть журнал →</a></td>
-                    </tr>
-                }
-                </tbody>
-            </table>
-        </div>
-    </section>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>Дисциплина</th><th>Группа</th><th>Учебный период</th><th>Студентов</th><th>Настройки оценивания</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                    @if (Model.Journals.Count == 0)
+                    {
+                        <tr><td colspan="6" class="empty-cell">Журналов пока нет. Создайте первый в форме справа.</td></tr>
+                    }
+                    @foreach (var item in Model.Journals)
+                    {
+                        <tr>
+                            <td><strong>@item.DisciplineName</strong></td>
+                            <td>@item.GroupCode</td>
+                            <td>@item.PeriodName</td>
+                            <td>@item.StudentCount</td>
+                            <td><span class="status-tag blue">@item.SettingsMode</span></td>
+                            <td><a class="table-action" asp-page="/Journal" asp-route-id="@item.Id">Открыть журнал →</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel journal-create-panel">
+            <div class="panel-heading">
+                <div>
+                    <h2>Создать журнал</h2>
+                    <p>Один журнал объединяет дисциплину, группу и учебный период.</p>
+                </div>
+            </div>
+            @if (Model.Disciplines.Count == 0 || Model.Groups.Count == 0 || Model.Periods.Count == 0)
+            {
+                <div class="inline-warning">
+                    Для создания журнала нужны хотя бы одна активная дисциплина, группа и открытый учебный период.
+                    Подготовьте их в разделах «Библиотека», «Группы и студенты» и «Учебные периоды».
+                </div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="CreateJournal" class="form-stack">
+                    <label asp-for="JournalDisciplineId">Дисциплина</label>
+                    <select asp-for="JournalDisciplineId" required>
+                        <option value="0">Выберите дисциплину</option>
+                        @foreach (var item in Model.Disciplines)
+                        {
+                            <option value="@item.Id">@item.Name</option>
+                        }
+                    </select>
+
+                    <label asp-for="JournalGroupId">Учебная группа</label>
+                    <select asp-for="JournalGroupId" required>
+                        <option value="0">Выберите группу</option>
+                        @foreach (var item in Model.Groups)
+                        {
+                            <option value="@item.Id">@item.Name</option>
+                        }
+                    </select>
+
+                    <label asp-for="JournalStudyPeriodId">Учебный период</label>
+                    <select asp-for="JournalStudyPeriodId" required>
+                        <option value="0">Выберите период</option>
+                        @foreach (var item in Model.Periods)
+                        {
+                            <option value="@item.Id">@item.Name</option>
+                        }
+                    </select>
+
+                    <label class="checkbox-row">
+                        <input asp-for="UseIndependentSettings" />
+                        Независимые настройки оценивания для этого журнала
+                    </label>
+                    <p class="form-hint">По умолчанию веса категорий общие для одной дисциплины и учебного периода. Включите этот параметр, если журнал должен иметь собственные веса.</p>
+                    <button class="btn btn-primary" type="submit">Создать учебный журнал</button>
+                </form>
+            }
+        </section>
+    </div>
 }

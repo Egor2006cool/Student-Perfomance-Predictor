@@ -29,6 +29,9 @@ public sealed class UsersModel : PageModel
 
     public IActionResult OnPostCreateUser()
     {
+        ModelState.Remove(nameof(TargetUserId));
+        ModelState.Remove(nameof(ResetPasswordValue));
+
         try
         {
             var user = _authentication.CreateUser(NewUserName, NewPassword, NewUserRole);
@@ -46,6 +49,11 @@ public sealed class UsersModel : PageModel
 
     public IActionResult OnPostToggleActive()
     {
+        ModelState.Remove(nameof(NewUserName));
+        ModelState.Remove(nameof(NewPassword));
+        ModelState.Remove(nameof(NewUserRole));
+        ModelState.Remove(nameof(ResetPasswordValue));
+
         int actorId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out int parsedId) ? parsedId : 0;
         var target = _authentication.GetUsers().FirstOrDefault(x => x.Id == TargetUserId);
         if (target is null)
@@ -78,6 +86,10 @@ public sealed class UsersModel : PageModel
 
     public IActionResult OnPostResetPassword()
     {
+        ModelState.Remove(nameof(NewUserName));
+        ModelState.Remove(nameof(NewPassword));
+        ModelState.Remove(nameof(NewUserRole));
+
         try
         {
             _authentication.ResetPassword(TargetUserId, ResetPasswordValue);

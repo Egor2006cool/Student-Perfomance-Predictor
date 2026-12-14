@@ -33,6 +33,9 @@ public sealed class GroupsModel : PageModel
 
     public IActionResult OnPostCreateGroup()
     {
+        // This form does not post the student fields from the neighbouring form.
+        ModelState.Remove(nameof(StudentFullName));
+
         if (string.IsNullOrWhiteSpace(NewGroupCode))
             ModelState.AddModelError(nameof(NewGroupCode), "Укажите код или номер группы.");
         if (!ModelState.IsValid)
@@ -59,6 +62,10 @@ public sealed class GroupsModel : PageModel
 
     public IActionResult OnPostAddStudent()
     {
+        // This form does not post the group-creation fields.
+        ModelState.Remove(nameof(NewGroupCode));
+        ModelState.Remove(nameof(NewGroupName));
+
         if (string.IsNullOrWhiteSpace(StudentFullName))
             ModelState.AddModelError(nameof(StudentFullName), "Укажите ФИО студента.");
         if (GroupId <= 0 || StudyPeriodId <= 0)
