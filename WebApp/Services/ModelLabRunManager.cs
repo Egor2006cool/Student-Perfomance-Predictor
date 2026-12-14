@@ -49,7 +49,19 @@ public sealed class ModelLabRunManager
             if (id.HasValue && _latest.Id != id.Value)
                 return null;
 
-            return _latest;
+            return new ModelLabRunSnapshot
+            {
+                Id = _latest.Id,
+                Owner = _latest.Owner,
+                Kind = _latest.Kind,
+                Status = _latest.Status,
+                ProgressPercent = _latest.ProgressPercent,
+                Message = _latest.Message,
+                Error = _latest.Error,
+                StartedAt = _latest.StartedAt,
+                FinishedAt = _latest.FinishedAt,
+                Result = _latest.Result
+            };
         }
     }
 
