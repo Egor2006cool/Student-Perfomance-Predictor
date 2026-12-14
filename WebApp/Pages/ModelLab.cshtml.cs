@@ -10,15 +10,18 @@ public sealed class ModelLabModel : PageModel
 {
     private readonly ModelLabRunManager _runs;
     private readonly ModelLabMonitoringService _monitoring;
+    private readonly ModelLabExportService _exports;
     private readonly WorkspaceDb _db;
 
     public ModelLabModel(
         ModelLabRunManager runs,
         ModelLabMonitoringService monitoring,
+        ModelLabExportService exports,
         WorkspaceDb db)
     {
         _runs = runs;
         _monitoring = monitoring;
+        _exports = exports;
         _db = db;
     }
 
@@ -92,6 +95,29 @@ public sealed class ModelLabModel : PageModel
             ? "Запрос на остановку проверки отправлен."
             : "Не удалось остановить проверку: она уже завершена или недоступна.";
         return RedirectToPage(new { runId });
+    }
+
+    public IActionResult OnGetExport(Guid runId)
+    {
+        var run = _runs.Get(runId, CurrentUser);
+        if (run is null || run.Status != "Completed" || run.Result is null)
+            return NotFound();
+
+        try
+        {
+            byte[] workbook = _exports.Export(run.Result);
+            string fileName = "model-lab-" + run.Kind + "-" +
+                run.StartedAt.ToString("yyyyMMdd-HHmm") + ".xlsx";
+            return File(
+                workbook,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                fileName);
+        }
+        catch (Exception ex)
+        {
+            TempData["ModelLabError"] = "Не удалось сформировать Excel-отчёт: " + ex.Message;
+            return RedirectToPage(new { runId });
+        }
     }
 
     public IActionResult OnGetStatus(Guid runId)
