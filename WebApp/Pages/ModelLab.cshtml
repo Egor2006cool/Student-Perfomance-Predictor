@@ -164,6 +164,23 @@
                 </tbody>
             </table>
         </div>
+        <div class="panel-subheading"><div><h3>Диагностика прогнозов на тестовой выборке</h3><p>Все три метода проверяются на одних и тех же тестовых наблюдениях. На первом графике диагональ обозначает идеальный прогноз; на втором горизонтальная линия — нулевой остаток.</p></div></div>
+        <div class="model-lab-chart-grid">
+            <div class="model-lab-chart-card">
+                <h4>Факт и прогноз</h4>
+                @if (!string.IsNullOrWhiteSpace(Model.ActualVsPredictedChart))
+                {
+                    @Html.Raw(Model.ActualVsPredictedChart)
+                }
+            </div>
+            <div class="model-lab-chart-card">
+                <h4>Остатки: факт − прогноз</h4>
+                @if (!string.IsNullOrWhiteSpace(Model.ResidualsChart))
+                {
+                    @Html.Raw(Model.ResidualsChart)
+                }
+            </div>
+        </div>
         <div class="panel-subheading"><div><h3>Permutation Feature Importance (PFI)</h3><p>Изменение качества после перемешивания одного признака; это чувствительность модели, а не причинное влияние.</p></div></div>
         <div class="table-wrap">
             <table>
