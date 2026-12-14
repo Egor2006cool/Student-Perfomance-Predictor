@@ -1,0 +1,140 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using StudentPerformance.Web.Data;
+using StudentPerformance.Web.Services;
+using StudentPerformancePredictor.Services;
+
+namespace StudentPerformance.Web.Pages;
+
+public sealed class ModelLabModel : PageModel
+{
+    private readonly ModelLabRunManager _runs;
+    private readonly ModelLabMonitoringService _monitoring;
+    private readonly WorkspaceDb _db;
+
+    public ModelLabModel(
+        ModelLabRunManager runs,
+        ModelLabMonitoringService monitoring,
+        WorkspaceDb db)
+    {
+        _runs = runs;
+        _monitoring = monitoring;
+        _db = db;
+    }
+
+    public ModelLabRunSnapshot? CurrentRun { get; private set; }
+    public ModelLabMonitoringResult Monitoring { get; private set; } = new();
+
+    public AcademicModelExperimentResult? ExperimentResult
+        => CurrentRun?.Result as AcademicModelExperimentResult;
+
+    public AcademicRobustnessResult? RobustnessResult
+        => CurrentRun?.Result as AcademicRobustnessResult;
+
+    public AcademicCrossValidationResult? CrossValidationResult
+        => CurrentRun?.Result as AcademicCrossValidationResult;
+
+    public AcademicIndependentValidationResult? IndependentValidationResult
+        => CurrentRun?.Result as AcademicIndependentValidationResult;
+
+    public string SelectedScenario { get; private set; } = nameof(SyntheticAcademicScenario.Nonlinear);
+
+    public void OnGet(Guid? runId = null, string? scenario = null)
+    {
+        if (Enum.TryParse<SyntheticAcademicScenario>(scenario, out var selected)
+            && Enum.IsDefined(typeof(SyntheticAcademicScenario), selected))
+        {
+            SelectedScenario = selected.ToString();
+        }
+
+        CurrentRun = _runs.Get(runId, CurrentUser);
+        Monitoring = _monitoring.Analyze(_db.GetForecastSnapshotHistory());
+    }
+
+    public IActionResult OnPostRunExperiment(string? scenario)
+        => StartRun(scenario, isCrossValidation: false);
+
+    public IActionResult OnPostRunCrossValidation(string? scenario)
+        => StartRun(scenario, isCrossValidation: true);
+
+    public IActionResult OnPostRunRobustness()
+    {
+        try
+        {
+            Guid id = _runs.StartRobustness(CurrentUser);
+            return RedirectToPage(new { runId = id });
+        }
+        catch (Exception ex)
+        {
+            TempData["ModelLabError"] = ex.Message;
+            return RedirectToPage();
+        }
+    }
+
+    public IActionResult OnPostRunIndependentValidation()
+    {
+        try
+        {
+            Guid id = _runs.StartIndependentValidation(CurrentUser);
+            return RedirectToPage(new { runId = id });
+        }
+        catch (Exception ex)
+        {
+            TempData["ModelLabError"] = ex.Message;
+            return RedirectToPage();
+        }
+    }
+
+    public IActionResult OnPostCancel(Guid runId)
+    {
+        bool canceled = _runs.Cancel(runId, CurrentUser);
+        TempData["ModelLabNotice"] = canceled
+            ? "Запрос на остановку проверки отправлен."
+            : "Не удалось остановить проверку: она уже завершена или недоступна.";
+        return RedirectToPage(new { runId });
+    }
+
+    public IActionResult OnGetStatus(Guid runId)
+    {
+        var run = _runs.Get(runId, CurrentUser);
+        if (run is null)
+            return NotFound();
+
+        return new JsonResult(new
+        {
+            id = run.Id,
+            status = run.Status,
+            progressPercent = run.ProgressPercent,
+            message = run.Message,
+            error = run.Error,
+            finished = run.Status != "Running"
+        });
+    }
+
+    private IActionResult StartRun(string? scenario, bool isCrossValidation)
+    {
+        if (!Enum.TryParse<SyntheticAcademicScenario>(scenario, out var selected)
+            || !Enum.IsDefined(typeof(SyntheticAcademicScenario), selected))
+        {
+            TempData["ModelLabError"] = "Выберите корректный сценарий эксперимента.";
+            return RedirectToPage();
+        }
+
+        try
+        {
+            Guid id = isCrossValidation
+                ? _runs.StartCrossValidation(CurrentUser, selected)
+                : _runs.StartExperiment(CurrentUser, selected);
+
+            return RedirectToPage(new { runId = id, scenario = selected.ToString() });
+        }
+        catch (Exception ex)
+        {
+            TempData["ModelLabError"] = ex.Message;
+            return RedirectToPage(new { scenario = selected.ToString() });
+        }
+    }
+
+    private string CurrentUser
+        => User.Identity?.Name ?? throw new InvalidOperationException("Не удалось определить текущего пользователя.");
+}
