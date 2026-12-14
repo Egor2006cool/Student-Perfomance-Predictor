@@ -85,7 +85,7 @@ public sealed class ModelLabMonitoringService
             .GroupBy(x => x.SnapshotBatchId)
             .Select(g => new
             {
-                FirstCreatedAt = g.Min(x => x.CreatedAt, StringComparer.Ordinal),
+                FirstCreatedAt = g.Select(x => x.CreatedAt).OrderBy(x => x, StringComparer.Ordinal).First(),
                 FirstId = g.Min(x => x.Id),
                 Rows = g.OrderBy(x => x.Id).ToList()
             })
