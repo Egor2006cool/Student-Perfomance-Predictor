@@ -66,6 +66,7 @@ public sealed class SetupModel : PageModel
             ErrorMessage = "Неверный ключ первоначальной настройки.";
             SetupKey = "";
             ClearPasswords();
+            ModelState.Remove(nameof(SetupKey));
             return Page();
         }
 
@@ -121,5 +122,7 @@ public sealed class SetupModel : PageModel
     {
         Password = "";
         ConfirmPassword = "";
+        ModelState.Remove(nameof(Password));
+        ModelState.Remove(nameof(ConfirmPassword));
     }
 }
