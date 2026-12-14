@@ -12,6 +12,7 @@ public sealed class ModelLabModel : PageModel
     private readonly ModelLabMonitoringService _monitoring;
     private readonly ModelLabExportService _exports;
     private readonly ModelLabChartService _charts;
+    private readonly LegacyForecastHistoryService _legacy;
     private readonly WorkspaceDb _db;
 
     public ModelLabModel(
@@ -19,12 +20,14 @@ public sealed class ModelLabModel : PageModel
         ModelLabMonitoringService monitoring,
         ModelLabExportService exports,
         ModelLabChartService charts,
+        LegacyForecastHistoryService legacy,
         WorkspaceDb db)
     {
         _runs = runs;
         _monitoring = monitoring;
         _exports = exports;
         _charts = charts;
+        _legacy = legacy;
         _db = db;
     }
 
@@ -56,7 +59,9 @@ public sealed class ModelLabModel : PageModel
         }
 
         CurrentRun = _runs.Get(runId, CurrentUser);
-        Monitoring = _monitoring.Analyze(_db.GetForecastSnapshotHistory());
+        Monitoring = _monitoring.Analyze(
+            _db.GetForecastSnapshotHistory(),
+            _legacy.GetPairedForecasts());
 
         if (CurrentRun?.Status == "Completed"
             && CurrentRun.Result is AcademicModelExperimentResult experiment
