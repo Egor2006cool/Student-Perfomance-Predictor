@@ -75,7 +75,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, studentId });
@@ -101,7 +101,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, studentId });
@@ -117,7 +117,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, studentId });
@@ -136,7 +136,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, studentId });
@@ -152,7 +152,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, studentId });
@@ -205,7 +205,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage(new { id = journalId, studentId });
         }
     }
@@ -249,7 +249,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["JournalError"] = ex.Message;
+            TempData["JournalError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id });
@@ -276,7 +276,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            PredictionLoadError = ex.GetBaseException().Message;
+            PredictionLoadError = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
     }
 
@@ -303,7 +303,7 @@ public sealed class JournalModel : PageModel
         }
         catch (Exception ex)
         {
-            LoadError = ex.Message;
+            LoadError = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return Page();
