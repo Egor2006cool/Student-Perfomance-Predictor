@@ -11,7 +11,7 @@ namespace StudentPerformance.Web.Services;
 /// </summary>
 public sealed class AcademicPredictionModelCache
 {
-    private const string FormatVersion = "1";
+    private const string FormatVersion = "2";
     private readonly string _directory;
     private readonly string _signature;
     private readonly ILogger<AcademicPredictionModelCache> _logger;
