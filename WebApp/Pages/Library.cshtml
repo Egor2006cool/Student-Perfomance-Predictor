@@ -104,7 +104,7 @@ else
 }
 
 @section Scripts {
-<script nonce="@(Context.Items["CspNonce"])">
+<script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
 (() => {
     const picker = document.querySelector('select[data-submit-on-change="true"]');
     picker?.addEventListener('change', () => picker.form?.requestSubmit());
