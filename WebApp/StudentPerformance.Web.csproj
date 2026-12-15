@@ -18,10 +18,15 @@
   <ItemGroup>
     <!-- Shared logic is compiled from its canonical desktop source instead of maintaining WebApp copies. -->
     <Compile Remove="Shared/AcademicObservation.cs" />
+    <Compile Remove="Services/AcademicModelConfiguration.cs" />
+    <Compile Remove="Services/ModelLab/AcademicModelExperimentService.cs" />
+    <Compile Remove="Legacy/StudentNameProtector.cs" />
     <Compile Remove="Shared/SyntheticAcademicDataGenerator.cs" />
     <Compile Remove="Services/ModelLab/AcademicCrossValidationService.cs" />
     <Compile Remove="Services/ModelLab/AcademicRobustnessService.cs" />
     <Compile Include="../Models/AcademicObservation.cs" Link="Shared/AcademicObservation.cs" />
+    <Compile Include="../Services/AcademicModelExperimentService.cs" Link="Services/ModelLab/AcademicModelExperimentService.cs" />
+    <Compile Include="../Services/StudentNameProtector.cs" Link="Legacy/StudentNameProtector.cs" />
     <Compile Include="../Services/SyntheticAcademicDataGenerator.cs" Link="Shared/SyntheticAcademicDataGenerator.cs" />
     <Compile Include="../Services/AcademicCrossValidationService.cs" Link="Services/ModelLab/AcademicCrossValidationService.cs" />
     <Compile Include="../AcademicRobustnessService.cs" Link="Services/ModelLab/AcademicRobustnessService.cs" />
