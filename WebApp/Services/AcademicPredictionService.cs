@@ -33,10 +33,11 @@ public sealed class AcademicPredictionService
     public AcademicPredictionService(
         IConfiguration configuration,
         IWebHostEnvironment environment,
-        ILogger<AcademicPredictionService> logger)
+        ILogger<AcademicPredictionService> logger,
+        ILogger<AcademicPredictionModelCache> modelCacheLogger)
     {
         _logger = logger;
-        _modelCache = new AcademicPredictionModelCache(configuration, environment);
+        _modelCache = new AcademicPredictionModelCache(configuration, environment, modelCacheLogger);
         _mlContext = new MLContext(seed: AcademicModelConfiguration.DefaultSplitSeed);
 
         var options = new SyntheticAcademicDataOptions
