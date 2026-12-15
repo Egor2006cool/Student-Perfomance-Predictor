@@ -51,7 +51,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
@@ -68,7 +68,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
@@ -85,7 +85,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
