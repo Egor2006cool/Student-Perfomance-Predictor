@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
+using System.Security.Cryptography;
+using System.Threading.RateLimiting;
 using Microsoft.Data.Sqlite;
 using StudentPerformance.Web.Data;
 using StudentPerformance.Web.Security;
@@ -69,6 +73,44 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("AdministratorOnly", policy => policy.RequireRole("Administrator"));
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // Trust only explicitly configured reverse proxies. Do not accept arbitrary
+    // X-Forwarded-* headers from the public internet.
+    var configuredProxies = builder.Configuration["SPP_KNOWN_PROXIES"];
+    if (!string.IsNullOrWhiteSpace(configuredProxies))
+    {
+        foreach (var value in configuredProxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (IPAddress.TryParse(value, out var address))
+                options.KnownProxies.Add(address);
+        }
+    }
+});
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+    {
+        if (HttpMethods.IsPost(context.Request.Method)
+            && context.Request.Path.Equals("/Login", StringComparison.OrdinalIgnoreCase))
+        {
+            var key = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        }
+
+        return RateLimitPartition.GetNoLimiter("non-login");
+    });
+});
+
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -104,6 +146,23 @@ builder.Services.AddSingleton<LegacyForecastHistoryService>();
 
 var app = builder.Build();
 
+// Process proxy headers before security, rate-limit and authentication middleware.
+app.UseForwardedHeaders();
+
+// A per-response nonce allows the one progress-polling inline script while blocking
+// arbitrary inline scripts. Inline CSS remains allowed for the existing layout styles.
+app.Use(async (context, next) =>
+{
+    var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+    context.Items["CspNonce"] = nonce;
+    context.Response.Headers["Content-Security-Policy"] =
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
+        "form-action 'self'; img-src 'self' data:; font-src 'self' data:; " +
+        "style-src 'self' 'unsafe-inline'; script-src 'self' 'nonce-" + nonce + "'; " +
+        "script-src-attr 'none'; connect-src 'self'";
+    await next();
+});
+
 if (app.Environment.IsDevelopment())
 {
     app.UseDeveloperExceptionPage();
@@ -128,6 +187,7 @@ app.Use(async (context, next) =>
 
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
