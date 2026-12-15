@@ -14,4 +14,16 @@
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageReference Include="ClosedXML" Version="0.105.0" />
     <PackageReference Include="PDFsharp" Version="6.2.4" />
-  </ItemGroup></Project>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Shared logic is compiled from its canonical desktop source instead of maintaining WebApp copies. -->
+    <Compile Remove="Shared/AcademicObservation.cs" />
+    <Compile Remove="Shared/SyntheticAcademicDataGenerator.cs" />
+    <Compile Remove="Services/ModelLab/AcademicCrossValidationService.cs" />
+    <Compile Remove="Services/ModelLab/AcademicRobustnessService.cs" />
+    <Compile Include="../Models/AcademicObservation.cs" Link="Shared/AcademicObservation.cs" />
+    <Compile Include="../Services/SyntheticAcademicDataGenerator.cs" Link="Shared/SyntheticAcademicDataGenerator.cs" />
+    <Compile Include="../Services/AcademicCrossValidationService.cs" Link="Services/ModelLab/AcademicCrossValidationService.cs" />
+    <Compile Include="../AcademicRobustnessService.cs" Link="Services/ModelLab/AcademicRobustnessService.cs" />
+  </ItemGroup>
+</Project>
