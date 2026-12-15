@@ -35,7 +35,7 @@ public sealed class LocalAuthenticationService
 
         try
         {
-            return _store.CreateUser(userName.Trim(), CreatePasswordHash(password), role);
+            return _store.CreateUser(userName.Trim(), WorkspacePasswordHasher.CreateHash(password), role);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
         {
@@ -96,7 +96,7 @@ public sealed class LocalAuthenticationService
             throw new InvalidOperationException("Пароль должен содержать не менее 12 символов.");
         if (password.Length > 256)
             throw new InvalidOperationException("Пароль не должен превышать 256 символов.");
-        _store.UpdatePassword(userId, CreatePasswordHash(password));
+        _store.UpdatePassword(userId, WorkspacePasswordHasher.CreateHash(password));
     }
 
     private void WriteAudit(
