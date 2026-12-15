@@ -20,6 +20,7 @@ public sealed class AcademicPredictionService
     private PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaEngine = null!;
     private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestEngine = null!;
     private readonly object _predictionSync = new();
+    private readonly Dictionary<string, (float Min, float Max)> _trainingRanges = new(StringComparer.Ordinal);
 
     public AcademicPredictionMetrics Metrics { get; }
 
@@ -37,6 +38,7 @@ public sealed class AcademicPredictionService
         };
 
         var observations = new SyntheticAcademicDataGenerator(options).Generate();
+        CaptureTrainingRanges(observations);
         IDataView dataView = _mlContext.Data.LoadFromEnumerable(observations);
         var split = _mlContext.Data.TrainTestSplit(
             dataView,
@@ -80,14 +82,79 @@ public sealed class AcademicPredictionService
 
         lock (_predictionSync)
         {
+            float expert = SafePrediction(CalculateExpertFormula(observation));
+            float sdca = SafePrediction(_sdcaEngine.Predict(observation).PredictedFinalGrade);
+            float forest = SafePrediction(_fastForestEngine.Predict(observation).PredictedFinalGrade);
+            string rangeWarning = GetFeatureRangeWarning(observation);
+
             return new AcademicPredictionRow
             {
                 StudentId = input.StudentId,
-                ExpertFormulaPrediction = SafePrediction(CalculateExpertFormula(observation)),
-                SdcaPrediction = SafePrediction(_sdcaEngine.Predict(observation).PredictedFinalGrade),
-                FastForestPrediction = SafePrediction(_fastForestEngine.Predict(observation).PredictedFinalGrade)
+                IsPreliminary = input.IsPreliminary,
+                FeatureRangeWarning = rangeWarning,
+                ExpertFormulaPrediction = expert,
+                SdcaPrediction = sdca,
+                FastForestPrediction = forest,
+                ExpertFormulaLowerBound = Math.Max(0f, expert - (float)Metrics.ExpertFormula.RMSE),
+                ExpertFormulaUpperBound = Math.Min(10f, expert + (float)Metrics.ExpertFormula.RMSE),
+                SdcaLowerBound = Math.Max(0f, sdca - (float)Metrics.Sdca.RMSE),
+                SdcaUpperBound = Math.Min(10f, sdca + (float)Metrics.Sdca.RMSE),
+                FastForestLowerBound = Math.Max(0f, forest - (float)Metrics.FastForest.RMSE),
+                FastForestUpperBound = Math.Min(10f, forest + (float)Metrics.FastForest.RMSE)
             };
         }
+    }
+
+    public string GetFeatureRangeWarning(JournalPredictionInputRow input)
+    {
+        if (input is null) throw new ArgumentNullException(nameof(input));
+        var observation = new AcademicObservation
+        {
+            AttendanceRate = input.AttendanceRate,
+            CurrentAverageGrade = (float)(input.CurrentAverageValue ?? 0m),
+            AssignmentCompletionRate = input.AssignmentCompletionRate,
+            OnTimeCompletionRate = input.OnTimeCompletionRate,
+            PreviousFinalGrade = input.PreviousFinalGrade.HasValue ? (float)input.PreviousFinalGrade.Value : 0f,
+            HasPreviousFinalGrade = input.PreviousFinalGrade.HasValue ? 1f : 0f
+        };
+        return GetFeatureRangeWarning(observation);
+    }
+
+    private void CaptureTrainingRanges(IReadOnlyCollection<AcademicObservation> rows)
+    {
+        _trainingRanges.Clear();
+        AddRange(nameof(AcademicObservation.AttendanceRate), rows.Select(x => x.AttendanceRate));
+        AddRange(nameof(AcademicObservation.CurrentAverageGrade), rows.Select(x => x.CurrentAverageGrade));
+        AddRange(nameof(AcademicObservation.AssignmentCompletionRate), rows.Select(x => x.AssignmentCompletionRate));
+        AddRange(nameof(AcademicObservation.OnTimeCompletionRate), rows.Select(x => x.OnTimeCompletionRate));
+        AddRange(nameof(AcademicObservation.PreviousFinalGrade),
+            rows.Where(x => x.HasPreviousFinalGrade >= 0.5f).Select(x => x.PreviousFinalGrade));
+    }
+
+    private void AddRange(string feature, IEnumerable<float> values)
+    {
+        var finite = values.Where(x => !float.IsNaN(x) && !float.IsInfinity(x)).ToList();
+        if (finite.Count > 0) _trainingRanges[feature] = (finite.Min(), finite.Max());
+    }
+
+    private string GetFeatureRangeWarning(AcademicObservation row)
+    {
+        var outside = new List<string>();
+        CheckRange(nameof(row.AttendanceRate), row.AttendanceRate, "посещаемость", outside);
+        CheckRange(nameof(row.CurrentAverageGrade), row.CurrentAverageGrade, "текущий средний балл", outside);
+        CheckRange(nameof(row.AssignmentCompletionRate), row.AssignmentCompletionRate, "выполнение заданий", outside);
+        CheckRange(nameof(row.OnTimeCompletionRate), row.OnTimeCompletionRate, "своевременность", outside);
+        if (row.HasPreviousFinalGrade >= 0.5f)
+            CheckRange(nameof(row.PreviousFinalGrade), row.PreviousFinalGrade, "предыдущая итоговая оценка", outside);
+        return outside.Count == 0 ? "" :
+            "Внимание: признаки выходят за фактически наблюдавшийся диапазон синтетических обучающих данных: "
+            + string.Join(", ", outside) + ". Прогноз в такой ситуации менее надёжен.";
+    }
+
+    private void CheckRange(string key, float value, string label, List<string> outside)
+    {
+        if (_trainingRanges.TryGetValue(key, out var range) && (value < range.Min || value > range.Max))
+            outside.Add($"{label} ({value:0.##}; диапазон {range.Min:0.##}–{range.Max:0.##})");
     }
 
     private void TrainModels(IDataView trainingSet)
@@ -226,7 +293,15 @@ public sealed class AcademicPredictionMetric
 public sealed class AcademicPredictionRow
 {
     public string StudentId { get; set; } = "";
+    public bool IsPreliminary { get; set; }
+    public string FeatureRangeWarning { get; set; } = "";
     public float ExpertFormulaPrediction { get; set; }
+    public float ExpertFormulaLowerBound { get; set; }
+    public float ExpertFormulaUpperBound { get; set; }
     public float SdcaPrediction { get; set; }
+    public float SdcaLowerBound { get; set; }
+    public float SdcaUpperBound { get; set; }
     public float FastForestPrediction { get; set; }
+    public float FastForestLowerBound { get; set; }
+    public float FastForestUpperBound { get; set; }
 }
