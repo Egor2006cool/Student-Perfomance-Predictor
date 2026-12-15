@@ -139,7 +139,7 @@ WHERE SecurityStamp IS NULL OR SecurityStamp = '';";
         var value = command.ExecuteScalar();
         if (value is null || value is DBNull) return null;
         return DateTimeOffset.TryParse(Convert.ToString(value), System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.RoundtripKind, out var lockedUntil) && lockedUntil > now
+            System.Globalization.DateTimeStyles.None, out var lockedUntil) && lockedUntil > now
             ? lockedUntil
             : null;
     }
@@ -171,10 +171,10 @@ WHERE UserNameKey = @key;";
             {
                 count = reader.GetInt32(0);
                 if (DateTimeOffset.TryParse(reader.GetString(1), System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.RoundtripKind, out var parsedFirst))
+                    System.Globalization.DateTimeStyles.None, out var parsedFirst))
                     firstFailure = parsedFirst;
                 if (!reader.IsDBNull(2) && DateTimeOffset.TryParse(reader.GetString(2),
-                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind,
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None,
                     out var parsedLockout))
                     previousLockout = parsedLockout;
             }
