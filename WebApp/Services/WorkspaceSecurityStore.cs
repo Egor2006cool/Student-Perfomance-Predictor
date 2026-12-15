@@ -82,6 +82,15 @@ CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_CreatedAt
     ON WorkspaceAuditLog(CreatedAt DESC, Id DESC);
 CREATE INDEX IF NOT EXISTS IX_WorkspaceAuditLog_User
     ON WorkspaceAuditLog(UserId, CreatedAt DESC);
+CREATE TABLE IF NOT EXISTS WorkspaceLoginFailures (
+    UserNameKey TEXT PRIMARY KEY COLLATE NOCASE,
+    FailureCount INTEGER NOT NULL,
+    FirstFailureAt TEXT NOT NULL,
+    LockedUntil TEXT NULL,
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_WorkspaceLoginFailures_UpdatedAt
+    ON WorkspaceLoginFailures(UpdatedAt);
 ";
         command.ExecuteNonQuery();
 
@@ -118,6 +127,116 @@ WHERE SecurityStamp IS NULL OR SecurityStamp = '';";
             backfill.ExecuteNonQuery();
             migrationTransaction.Commit();
         }
+    }
+
+
+    public DateTimeOffset? GetLoginLockout(string userNameKey, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT LockedUntil FROM WorkspaceLoginFailures WHERE UserNameKey = @key LIMIT 1;";
+        command.Parameters.AddWithValue("@key", userNameKey);
+        var value = command.ExecuteScalar();
+        if (value is null || value is DBNull) return null;
+        return DateTimeOffset.TryParse(Convert.ToString(value), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind, out var lockedUntil) && lockedUntil > now
+            ? lockedUntil
+            : null;
+    }
+
+    public bool RegisterFailedLogin(
+        string userNameKey,
+        DateTimeOffset now,
+        int maxFailures,
+        TimeSpan failureWindow,
+        TimeSpan lockoutDuration)
+    {
+        string nowText = now.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        int count = 0;
+        DateTimeOffset firstFailure = now;
+        DateTimeOffset? previousLockout = null;
+        using (var read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = @"
+SELECT FailureCount, FirstFailureAt, LockedUntil
+FROM WorkspaceLoginFailures
+WHERE UserNameKey = @key;";
+            read.Parameters.AddWithValue("@key", userNameKey);
+            using var reader = read.ExecuteReader();
+            if (reader.Read())
+            {
+                count = reader.GetInt32(0);
+                if (DateTimeOffset.TryParse(reader.GetString(1), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var parsedFirst))
+                    firstFailure = parsedFirst;
+                if (!reader.IsDBNull(2) && DateTimeOffset.TryParse(reader.GetString(2),
+                    System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind,
+                    out var parsedLockout))
+                    previousLockout = parsedLockout;
+            }
+        }
+
+        if (previousLockout.HasValue && previousLockout.Value > now)
+        {
+            transaction.Commit();
+            return true;
+        }
+
+        if (now - firstFailure > failureWindow || (previousLockout.HasValue && previousLockout.Value <= now))
+        {
+            count = 0;
+            firstFailure = now;
+        }
+
+        count++;
+        DateTimeOffset? lockedUntil = count >= maxFailures ? now.Add(lockoutDuration) : null;
+
+        using (var write = connection.CreateCommand())
+        {
+            write.Transaction = transaction;
+            write.CommandText = @"
+INSERT INTO WorkspaceLoginFailures(UserNameKey, FailureCount, FirstFailureAt, LockedUntil, UpdatedAt)
+VALUES(@key, @count, @first, @locked, @updated)
+ON CONFLICT(UserNameKey) DO UPDATE SET
+    FailureCount = excluded.FailureCount,
+    FirstFailureAt = excluded.FirstFailureAt,
+    LockedUntil = excluded.LockedUntil,
+    UpdatedAt = excluded.UpdatedAt;";
+            write.Parameters.AddWithValue("@key", userNameKey);
+            write.Parameters.AddWithValue("@count", count);
+            write.Parameters.AddWithValue("@first", firstFailure.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            write.Parameters.AddWithValue("@locked", lockedUntil.HasValue
+                ? lockedUntil.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture)
+                : DBNull.Value);
+            write.Parameters.AddWithValue("@updated", nowText);
+            write.ExecuteNonQuery();
+        }
+
+        // Old throttle rows contain no credentials and can be safely pruned after one day.
+        using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.Transaction = transaction;
+            cleanup.CommandText = "DELETE FROM WorkspaceLoginFailures WHERE UpdatedAt < @cutoff;";
+            cleanup.Parameters.AddWithValue("@cutoff",
+                now.AddDays(-1).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            cleanup.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return lockedUntil.HasValue && lockedUntil.Value > now;
+    }
+
+    public void ClearLoginFailures(string userNameKey)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM WorkspaceLoginFailures WHERE UserNameKey = @key;";
+        command.Parameters.AddWithValue("@key", userNameKey);
+        command.ExecuteNonQuery();
     }
 
     public bool HasUsers()
