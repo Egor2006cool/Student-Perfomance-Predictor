@@ -13,7 +13,7 @@ else
     <div class="library-toolbar panel">
         <form method="get" class="discipline-filter">
             <label for="disciplineId">Выбранная дисциплина</label>
-            <select id="disciplineId" name="disciplineId" onchange="this.form.requestSubmit()">
+            <select id="disciplineId" name="disciplineId" data-submit-on-change="true">
                 <option value="">Выберите дисциплину</option>
                 @foreach (var item in Model.Disciplines) { <option value="@item.Id" selected="@(item.Id == Model.SelectedDisciplineId)">@item.Name</option> }
             </select>
@@ -101,4 +101,13 @@ else
             }
         </section>
     </div>
+}
+
+@section Scripts {
+<script nonce="@(Context.Items["CspNonce"])">
+(() => {
+    const picker = document.querySelector('select[data-submit-on-change="true"]');
+    picker?.addEventListener('change', () => picker.form?.requestSubmit());
+})();
+</script>
 }
