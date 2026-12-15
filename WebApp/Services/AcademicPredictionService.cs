@@ -19,13 +19,24 @@ public sealed class AcademicPredictionService
     private readonly MLContext _mlContext;
     private PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaEngine = null!;
     private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestEngine = null!;
+    private ITransformer? _sdcaModel;
+    private ITransformer? _fastForestModel;
     private readonly object _predictionSync = new();
     private readonly Dictionary<string, (float Min, float Max)> _trainingRanges = new(StringComparer.Ordinal);
+    private readonly AcademicPredictionModelCache _modelCache;
+    private readonly ILogger<AcademicPredictionService> _logger;
 
     public AcademicPredictionMetrics Metrics { get; }
+    public bool ModelsLoadedFromCache { get; private set; }
+    public string? ModelCacheIssue { get; private set; }
 
-    public AcademicPredictionService()
+    public AcademicPredictionService(
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        ILogger<AcademicPredictionService> logger)
     {
+        _logger = logger;
+        _modelCache = new AcademicPredictionModelCache(configuration, environment);
         _mlContext = new MLContext(seed: AcademicModelConfiguration.DefaultSplitSeed);
 
         var options = new SyntheticAcademicDataOptions
@@ -45,7 +56,30 @@ public sealed class AcademicPredictionService
             testFraction: AcademicModelConfiguration.DefaultTestFraction,
             seed: AcademicModelConfiguration.DefaultSplitSeed);
 
-        TrainModels(split.TrainSet);
+        if (_modelCache.TryLoad(_mlContext, out var cachedSdca, out var cachedForest, out var cacheIssue))
+        {
+            _sdcaModel = cachedSdca;
+            _fastForestModel = cachedForest;
+            _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_sdcaModel!);
+            _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_fastForestModel!);
+            ModelsLoadedFromCache = true;
+        }
+        else
+        {
+            ModelCacheIssue = cacheIssue;
+            if (!string.IsNullOrWhiteSpace(cacheIssue))
+                _logger.LogInformation("Web model cache: {CacheIssue}", cacheIssue);
+            TrainModels(split.TrainSet);
+            try
+            {
+                _modelCache.Save(_mlContext, _sdcaModel!, _fastForestModel!, split.TrainSet.Schema);
+            }
+            catch (Exception ex)
+            {
+                ModelCacheIssue = "Не удалось сохранить кэш веб-моделей.";
+                _logger.LogWarning(ex, "Unable to persist the web prediction model cache.");
+            }
+        }
 
         var testRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
             split.TestSet,
@@ -178,7 +212,7 @@ public sealed class AcademicPredictionService
 
         var sdcaPredictor = _mlContext.Regression.Trainers.Sdca(sdcaOptions)
             .Fit(sdcaTrainingFeatures);
-        ITransformer sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
+        _sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
 
         var forestFeaturePipeline = _mlContext.Transforms.Concatenate(
             "Features", AcademicModelConfiguration.GetFeatureColumnNames());
@@ -192,10 +226,10 @@ public sealed class AcademicPredictionService
             numberOfLeaves: AcademicModelConfiguration.FastForestNumberOfLeaves,
             minimumExampleCountPerLeaf: AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf)
             .Fit(forestTrainingFeatures);
-        ITransformer forestModel = forestFeatureTransformer.Append(forestPredictor);
+        _fastForestModel = forestFeatureTransformer.Append(forestPredictor);
 
-        _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(sdcaModel);
-        _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(forestModel);
+        _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_sdcaModel);
+        _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_fastForestModel);
     }
 
     private static AcademicPredictionMetric Evaluate(
