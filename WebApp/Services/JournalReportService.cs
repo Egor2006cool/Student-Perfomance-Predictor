@@ -30,7 +30,7 @@ public sealed class JournalReportService
         sheet.Style.Font.FontName = "Arial";
         sheet.Style.Font.FontSize = 10;
 
-        sheet.Cell(1, 1).Value = "ОТЧЁТ ОБ УСПЕВАЕМОСТИ СТУДЕНТА";
+        sheet.Cell(1, 1).SetValue( "ОТЧЁТ ОБ УСПЕВАЕМОСТИ СТУДЕНТА");
         sheet.Range(1, 1, 1, 4).Merge();
         sheet.Cell(1, 1).Style.Font.Bold = true;
         sheet.Cell(1, 1).Style.Font.FontSize = 16;
@@ -75,7 +75,7 @@ public sealed class JournalReportService
         row++;
         if (recommendations.Count == 0)
         {
-            sheet.Cell(row, 1).Value = "По текущим данным рекомендации не сформированы.";
+            sheet.Cell(row, 1).SetValue( "По текущим данным рекомендации не сформированы.");
             sheet.Range(row, 1, row, 4).Merge();
             row++;
         }
@@ -83,9 +83,9 @@ public sealed class JournalReportService
         {
             foreach (var item in recommendations)
             {
-                sheet.Cell(row, 1).Value = item.Priority;
-                sheet.Cell(row, 2).Value = item.Title;
-                sheet.Cell(row, 3).Value = item.Text;
+                sheet.Cell(row, 1).SetValue( item.Priority);
+                sheet.Cell(row, 2).SetValue( item.Title);
+                sheet.Cell(row, 3).SetValue( item.Text);
                 sheet.Range(row, 3, row, 4).Merge();
                 sheet.Cell(row, 3).Style.Alignment.WrapText = true;
                 sheet.Row(row).Height = 42;
@@ -94,7 +94,7 @@ public sealed class JournalReportService
         }
 
         row += 1;
-        sheet.Cell(row, 1).Value = "Важно: R², MAE и RMSE рассчитаны на тестовой части синтетической выборки. Они описывают экспериментальное качество моделей и не подтверждают точность прогноза для конкретного студента.";
+        sheet.Cell(row, 1).SetValue( "Важно: R², MAE и RMSE рассчитаны на тестовой части синтетической выборки. Они описывают экспериментальное качество моделей и не подтверждают точность прогноза для конкретного студента.");
         sheet.Range(row, 1, row + 1, 4).Merge();
         sheet.Cell(row, 1).Style.Alignment.WrapText = true;
         sheet.Cell(row, 1).Style.Font.Italic = true;
@@ -116,12 +116,12 @@ public sealed class JournalReportService
         sheet.Range(10, 1, 10, 3).Style.Font.Bold = true;
 
         var modelSheet = workbook.Worksheets.Add("Методика");
-        modelSheet.Cell(1, 1).Value = "Методика и ограничения";
+        modelSheet.Cell(1, 1).SetValue( "Методика и ограничения");
         modelSheet.Cell(1, 1).Style.Font.Bold = true;
         modelSheet.Cell(1, 1).Style.Font.FontSize = 14;
-        modelSheet.Cell(3, 1).Value = "Модели обучены на воспроизводимой синтетической выборке. Данные реальных студентов используются как входные признаки для получения прогноза, но не используются для обучения или расчёта тестовых метрик.";
-        modelSheet.Cell(5, 1).Value = "Текущая средняя, посещаемость, выполнение и своевременность рассчитаны по данным выбранного журнала. Предыдущая итоговая оценка учитывается только при наличии соответствующей записи за более ранний завершившийся учебный период.";
-        modelSheet.Cell(7, 1).Value = "Рекомендации основаны на прозрачных пороговых правилах. Пороги являются внутренними аналитическими ориентирами системы, а не официальными нормативами университета.";
+        modelSheet.Cell(3, 1).SetValue( "Модели обучены на воспроизводимой синтетической выборке. Данные реальных студентов используются как входные признаки для получения прогноза, но не используются для обучения или расчёта тестовых метрик.");
+        modelSheet.Cell(5, 1).SetValue( "Текущая средняя, посещаемость, выполнение и своевременность рассчитаны по данным выбранного журнала. Предыдущая итоговая оценка учитывается только при наличии соответствующей записи за более ранний завершившийся учебный период.");
+        modelSheet.Cell(7, 1).SetValue( "Рекомендации основаны на прозрачных пороговых правилах. Пороги являются внутренними аналитическими ориентирами системы, а не официальными нормативами университета.");
         modelSheet.Column(1).Width = 115;
         modelSheet.Range(1, 1, 1, 1).Style.Font.Bold = true;
         modelSheet.Range(3, 1, 3, 7).Merge();
@@ -251,15 +251,15 @@ public sealed class JournalReportService
 
     private static void AddInfoRow(IXLWorksheet sheet, int row, string label, string value)
     {
-        sheet.Cell(row, 1).Value = label;
-        sheet.Cell(row, 2).Value = SafeText(value);
+        sheet.Cell(row, 1).SetValue( label);
+        sheet.Cell(row, 2).SetValue( SafeText(value));
         sheet.Range(row, 2, row, 4).Merge();
         sheet.Cell(row, 1).Style.Font.Bold = true;
     }
 
     private static void AddSectionTitle(IXLWorksheet sheet, int row, string title)
     {
-        sheet.Cell(row, 1).Value = title;
+        sheet.Cell(row, 1).SetValue( title);
         sheet.Range(row, 1, row, 4).Merge();
         sheet.Cell(row, 1).Style.Font.Bold = true;
         sheet.Cell(row, 1).Style.Font.FontSize = 12;
@@ -269,39 +269,39 @@ public sealed class JournalReportService
     private static void AddTableHeader(IXLWorksheet sheet, int row, params string[] labels)
     {
         for (int i = 0; i < labels.Length; i++)
-            sheet.Cell(row, i + 1).Value = labels[i];
+            sheet.Cell(row, i + 1).SetValue( labels[i]);
         sheet.Range(row, 1, row, labels.Length).Style.Font.Bold = true;
         sheet.Range(row, 1, row, labels.Length).Style.Fill.BackgroundColor = XLColor.FromHtml("#EDF2F8");
     }
 
     private static void AddMetricRow(IXLWorksheet sheet, ref int row, string name, decimal? value, string unit)
     {
-        sheet.Cell(row, 1).Value = name;
+        sheet.Cell(row, 1).SetValue( name);
         if (value.HasValue) sheet.Cell(row, 2).Value = value.Value;
-        else sheet.Cell(row, 2).Value = "—";
-        sheet.Cell(row, 3).Value = unit;
+        else sheet.Cell(row, 2).SetValue( "—");
+        sheet.Cell(row, 3).SetValue( unit);
         row++;
     }
 
     private static void AddMetricRow(IXLWorksheet sheet, ref int row, string name, float? value, string unit)
     {
-        sheet.Cell(row, 1).Value = name;
+        sheet.Cell(row, 1).SetValue( name);
         if (value.HasValue) sheet.Cell(row, 2).Value = value.Value;
-        else sheet.Cell(row, 2).Value = "—";
-        sheet.Cell(row, 3).Value = unit;
+        else sheet.Cell(row, 2).SetValue( "—");
+        sheet.Cell(row, 3).SetValue( unit);
         row++;
     }
 
     private static void AddPredictionRow(IXLWorksheet sheet, int row, string algorithm, float value)
     {
-        sheet.Cell(row, 1).Value = algorithm;
+        sheet.Cell(row, 1).SetValue( algorithm);
         sheet.Cell(row, 2).Value = value;
-        sheet.Cell(row, 3).Value = "0–10";
+        sheet.Cell(row, 3).SetValue( "0–10");
     }
 
     private static void AddModelMetricRow(IXLWorksheet sheet, int row, string algorithm, AcademicPredictionMetric metric)
     {
-        sheet.Cell(row, 1).Value = algorithm;
+        sheet.Cell(row, 1).SetValue( algorithm);
         sheet.Cell(row, 2).Value = metric.R2;
         sheet.Cell(row, 3).Value = metric.MAE;
         sheet.Cell(row, 4).Value = metric.RMSE;
