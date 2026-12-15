@@ -16,6 +16,6 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../WebApp/StudentPerformance.Web.csproj" />
+    <ProjectReference Include="../../WebApp/StudentPerformance.Web.csproj" />
   </ItemGroup>
 </Project>
