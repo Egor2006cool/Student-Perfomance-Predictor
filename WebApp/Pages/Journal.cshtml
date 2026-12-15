@@ -567,7 +567,7 @@ else if (journal is not null)
 }
 
 @section Scripts {
-<script>
+<script nonce="@(Context.Items["CspNonce"])">
 (() => {
     const picker = document.getElementById('template-picker');
     if (picker) {
