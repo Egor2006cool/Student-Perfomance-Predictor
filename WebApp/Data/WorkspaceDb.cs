@@ -12,9 +12,11 @@ public sealed class WorkspaceDb
 {
     private readonly string _connectionString;
     private readonly string _databasePath;
+    private readonly ILogger<WorkspaceDb> _logger;
 
-    public WorkspaceDb(IConfiguration configuration)
+    public WorkspaceDb(IConfiguration configuration, ILogger<WorkspaceDb> logger)
     {
+        _logger = logger;
         var configured = configuration.GetConnectionString("Workspace");
         if (!string.IsNullOrWhiteSpace(configured))
         {
@@ -323,7 +325,8 @@ WHERE type = 'table'
         }
         catch (Exception ex)
         {
-            status.Message = "Не удалось открыть базу данных: " + ex.Message;
+            _logger.LogError(ex, "Unable to read workspace database status for {DatabasePath}.", _databasePath);
+            status.Message = "Не удалось проверить доступность базы данных. Подробности записаны в журнал приложения.";
         }
 
         return status;
