@@ -106,6 +106,7 @@ public sealed class PredictionFeatureTests
             AttendanceRate = 50f,
             CurrentAverageValue = 3.5m,
             AssignedTasks = 4,
+            DueDateAssignments = 4,
             AssignmentCompletionRate = 30f,
             CompletedDueDateAssignments = 2,
             OnTimeCompletionRate = 25f,
