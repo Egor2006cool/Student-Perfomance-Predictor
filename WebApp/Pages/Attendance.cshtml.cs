@@ -53,7 +53,7 @@ public sealed class AttendanceModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["AttendanceError"] = ex.Message;
+            TempData["AttendanceError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage(new { id });
         }
     }
@@ -74,7 +74,7 @@ public sealed class AttendanceModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["AttendanceError"] = ex.Message;
+            TempData["AttendanceError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { id, sessionId = SelectedSessionId });
@@ -100,7 +100,7 @@ public sealed class AttendanceModel : PageModel
         }
         catch (Exception ex)
         {
-            LoadError = ex.Message;
+            LoadError = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return Page();
