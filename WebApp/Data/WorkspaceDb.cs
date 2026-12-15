@@ -1131,12 +1131,22 @@ ORDER BY c.Name, t.Title;";
     private static Dictionary<int, int> ReadWeights(
         SqliteConnection connection,
         string tableName,
-        string whereClause,
         Action<SqliteCommand> addParameters)
     {
         var weights = new Dictionary<int, int>();
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT CategoryId, WeightPercent FROM " + tableName + " WHERE " + whereClause + ";";
+
+        // Identifiers cannot be SQL parameters. Select from a closed whitelist and
+        // keep all user-supplied values in ordinary SQL parameters.
+        command.CommandText = tableName switch
+        {
+            "WorkspaceJournalCategoryWeights" =>
+                "SELECT CategoryId, WeightPercent FROM WorkspaceJournalCategoryWeights WHERE JournalId = @journal;",
+            "WorkspaceSharedCategoryWeights" =>
+                "SELECT CategoryId, WeightPercent FROM WorkspaceSharedCategoryWeights WHERE DisciplineId = @discipline AND StudyPeriodId = @period;",
+            _ => throw new ArgumentOutOfRangeException(nameof(tableName), "Неизвестный источник весов категорий.")
+        };
+
         addParameters(command);
         using var reader = command.ExecuteReader();
         while (reader.Read()) weights[reader.GetInt32(0)] = reader.GetInt32(1);
@@ -1167,14 +1177,13 @@ ORDER BY c.Name, t.Title;";
 
         if (journal.IsIndependentSettings)
         {
-            weights = ReadWeights(connection, "WorkspaceJournalCategoryWeights", "JournalId = @journal",
+            weights = ReadWeights(connection, "WorkspaceJournalCategoryWeights",
                 command => command.Parameters.AddWithValue("@journal", journalId));
 
             bool hasAnyActive = categories.Any(category => weights.ContainsKey(category.Id));
             if (!hasAnyActive)
             {
                 var shared = ReadWeights(connection, "WorkspaceSharedCategoryWeights",
-                    "DisciplineId = @discipline AND StudyPeriodId = @period",
                     command =>
                     {
                         command.Parameters.AddWithValue("@discipline", journal.DisciplineId);
@@ -1188,7 +1197,6 @@ ORDER BY c.Name, t.Title;";
         else
         {
             weights = ReadWeights(connection, "WorkspaceSharedCategoryWeights",
-                "DisciplineId = @discipline AND StudyPeriodId = @period",
                 command =>
                 {
                     command.Parameters.AddWithValue("@discipline", journal.DisciplineId);
