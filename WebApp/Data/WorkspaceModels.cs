@@ -264,29 +264,35 @@ public sealed class JournalPredictionInputRow
     public int CompletedTasks { get; set; }
     public int DueDateAssignments { get; set; }
     public int CompletedDueDateAssignments { get; set; }
+    public int PendingGradingTasks { get; set; }
 
     public decimal? PreviousFinalGrade { get; set; }
     public string PreviousPeriodName { get; set; } = "";
+    public string FeatureRangeWarning { get; set; } = "";
 
     public bool HasCurrentAverage => CurrentAverageValue.HasValue;
     public bool HasAttendanceData => AttendanceSessions > 0;
     public bool HasPreviousFinalGrade => PreviousFinalGrade.HasValue;
+    public bool IsPreliminary =>
+        CanPredict &&
+        (DueDateAssignments < JournalPredictionFeatureCalculator.ReliableMaturedAssignments
+            || AttendanceSessions < JournalPredictionFeatureCalculator.ReliableMarkedSessions);
 
     public bool CanPredict =>
         HasCurrentAverage &&
-        HasAttendanceData &&
-        AssignedTasks > 0 &&
-        CompletedDueDateAssignments > 0;
+        DueDateAssignments >= JournalPredictionFeatureCalculator.MinimumMaturedAssignments &&
+        AttendanceSessions >= JournalPredictionFeatureCalculator.MinimumMarkedSessions;
 
     public string PredictionBlockReason
     {
         get
         {
             var missing = new List<string>();
-            if (!HasCurrentAverage) missing.Add("нет оценённых заданий");
-            if (!HasAttendanceData) missing.Add("нет отмеченной посещаемости");
-            if (AssignedTasks == 0) missing.Add("нет назначенных заданий");
-            if (CompletedDueDateAssignments == 0) missing.Add("нет сданных заданий со сроком сдачи");
+            if (!HasCurrentAverage) missing.Add("нет оценённых заданий для расчёта текущего среднего балла");
+            if (DueDateAssignments < JournalPredictionFeatureCalculator.MinimumMaturedAssignments)
+                missing.Add($"меньше {JournalPredictionFeatureCalculator.MinimumMaturedAssignments} заданий с наступившим сроком сдачи");
+            if (AttendanceSessions < JournalPredictionFeatureCalculator.MinimumMarkedSessions)
+                missing.Add($"меньше {JournalPredictionFeatureCalculator.MinimumMarkedSessions} отмеченных занятий");
             return missing.Count == 0 ? "" : string.Join(", ", missing);
         }
     }
