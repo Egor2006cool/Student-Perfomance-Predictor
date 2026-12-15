@@ -220,7 +220,7 @@ public sealed class ModelLabExportService
             object? value = values[column];
             var cell = sheet.Cell(row, column + 1);
             if (value is null)
-                cell.Value = "";
+                cell.SetValue("");
             else if (value is int intValue)
                 cell.Value = intValue;
             else if (value is double doubleValue)
@@ -230,7 +230,7 @@ public sealed class ModelLabExportService
             else if (value is decimal decimalValue)
                 cell.Value = decimalValue;
             else
-                cell.Value = Convert.ToString(value) ?? "";
+                cell.SetValue(Convert.ToString(value) ?? "");
         }
     }
 

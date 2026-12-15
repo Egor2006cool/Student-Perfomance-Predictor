@@ -416,7 +416,7 @@
 @section Scripts {
 @if (Model.CurrentRun?.Status == "Running")
 {
-    <script>
+    <script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
         (() => {
             const runId = "@Model.CurrentRun.Id";
             const url = "@Url.Page("/ModelLab", "Status")&runId=" + encodeURIComponent(runId);

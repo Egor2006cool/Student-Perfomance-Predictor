@@ -56,7 +56,7 @@ public sealed class LibraryModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать дисциплину: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать дисциплину: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData();
             return Page();
         }
@@ -77,7 +77,7 @@ public sealed class LibraryModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать категорию: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать категорию: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData(DisciplineId);
             return Page();
         }
@@ -100,7 +100,7 @@ public sealed class LibraryModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать шаблон: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать шаблон: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData(DisciplineId);
             return Page();
         }
@@ -139,7 +139,7 @@ public sealed class LibraryModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось изменить шаблон: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось изменить шаблон: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData(DisciplineId, TemplateId, populateEditor: false);
             return Page();
         }

@@ -54,7 +54,7 @@ public sealed class GroupsModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать группу: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать группу: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData();
             return Page();
         }
@@ -85,7 +85,7 @@ public sealed class GroupsModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось добавить студента: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось добавить студента: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData(GroupId);
             return Page();
         }

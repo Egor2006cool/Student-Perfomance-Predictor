@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
@@ -7,17 +5,13 @@ namespace StudentPerformance.Web.Services;
 
 public sealed class LocalAuthenticationService
 {
-    private const int Iterations = 210_000;
-    private const int SaltBytes = 16;
-    private const int HashBytes = 32;
     private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(10);
     private const int MaxFailures = 5;
 
     private readonly WorkspaceSecurityStore _store;
     private readonly ILogger<LocalAuthenticationService> _logger;
-    private readonly ConcurrentDictionary<string, LoginFailureState> _failures = new();
-    private readonly string _dummyHash = CreatePasswordHash(Guid.NewGuid().ToString("N"));
+    private readonly string _dummyHash = WorkspacePasswordHasher.CreateHash(Guid.NewGuid().ToString("N"));
 
     public LocalAuthenticationService(WorkspaceSecurityStore store, ILogger<LocalAuthenticationService> logger)
     {
@@ -30,7 +24,7 @@ public sealed class LocalAuthenticationService
     public WorkspaceUserRecord CreateInitialAdministrator(string userName, string password)
     {
         ValidateCredentials(userName, password);
-        return _store.CreateInitialAdministrator(userName.Trim(), CreatePasswordHash(password));
+        return _store.CreateInitialAdministrator(userName.Trim(), WorkspacePasswordHasher.CreateHash(password));
     }
 
     public WorkspaceUserRecord CreateUser(string userName, string password, string role)
@@ -41,7 +35,7 @@ public sealed class LocalAuthenticationService
 
         try
         {
-            return _store.CreateUser(userName.Trim(), CreatePasswordHash(password), role);
+            return _store.CreateUser(userName.Trim(), WorkspacePasswordHasher.CreateHash(password), role);
         }
         catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 19)
         {
@@ -55,10 +49,12 @@ public sealed class LocalAuthenticationService
         var safeUserName = normalized.Length > 32 ? normalized[..32] : normalized;
         var validUserName = normalized.Length <= 32 &&
             Regex.IsMatch(normalized, @"^[A-Za-zА-Яа-яЁё0-9._-]{3,32}$");
-        var key = (remoteIp ?? "") + "|" + safeUserName.ToUpperInvariant();
+        var key = safeUserName.ToUpperInvariant();
         var now = DateTimeOffset.UtcNow;
 
-        if (_failures.TryGetValue(key, out var state) && state.LockedUntil > now)
+        // Persist account lockouts only for syntactically valid usernames.
+        // Overlong/malformed names must not collide with a real account after truncation.
+        if (validUserName && _store.GetLoginLockout(key, now).HasValue)
         {
             lockedOut = true;
             return null;
@@ -66,10 +62,10 @@ public sealed class LocalAuthenticationService
 
         var user = validUserName ? _store.FindUserByName(normalized) : null;
         var safePassword = (password ?? "").Length <= 256 ? (password ?? "") : "";
-        var validHash = VerifyPassword(user?.PasswordHash ?? _dummyHash, safePassword);
+        var validHash = WorkspacePasswordHasher.Verify(user?.PasswordHash ?? _dummyHash, safePassword);
         if (user is not null && user.IsActive && validHash)
         {
-            _failures.TryRemove(key, out _);
+            _store.ClearLoginFailures(key);
             _store.UpdateLastLogin(user.Id);
             WriteAudit(user.Id, user.UserName, user.Role, "auth.login_succeeded",
                 "authentication", user.Id.ToString(), "Успешный вход в кабинет.", remoteIp ?? string.Empty);
@@ -77,26 +73,11 @@ public sealed class LocalAuthenticationService
             return user;
         }
 
-        _failures.AddOrUpdate(key,
-            _ => new LoginFailureState(1, now, DateTimeOffset.MinValue),
-            (_, previous) =>
-            {
-                // Start a fresh failure window after a lockout has expired.
-                // Otherwise the old count would immediately trigger another lockout.
-                if (now - previous.FirstFailure > FailureWindow
-                    || (previous.LockedUntil != DateTimeOffset.MinValue && previous.LockedUntil <= now))
-                    return new LoginFailureState(1, now, DateTimeOffset.MinValue);
-
-                int count = previous.Count + 1;
-                return new LoginFailureState(
-                    count,
-                    previous.FirstFailure,
-                    count >= MaxFailures ? now.Add(LockoutDuration) : DateTimeOffset.MinValue);
-            });
+        lockedOut = validUserName &&
+            _store.RegisterFailedLogin(key, now, MaxFailures, FailureWindow, LockoutDuration);
 
         WriteAudit(user?.Id, safeUserName, user?.Role ?? "", "auth.login_failed",
             "authentication", user?.Id.ToString(), "Неудачная попытка входа.", remoteIp ?? string.Empty);
-        lockedOut = _failures.TryGetValue(key, out var current) && current.LockedUntil > now;
         return null;
     }
 
@@ -117,7 +98,7 @@ public sealed class LocalAuthenticationService
             throw new InvalidOperationException("Пароль должен содержать не менее 12 символов.");
         if (password.Length > 256)
             throw new InvalidOperationException("Пароль не должен превышать 256 символов.");
-        _store.UpdatePassword(userId, CreatePasswordHash(password));
+        _store.UpdatePassword(userId, WorkspacePasswordHasher.CreateHash(password));
     }
 
     private void WriteAudit(
@@ -154,33 +135,5 @@ public sealed class LocalAuthenticationService
             throw new InvalidOperationException("Пароль не должен превышать 256 символов.");
     }
 
-    private static string CreatePasswordHash(string password)
-    {
-        byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
-        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, HashBytes);
-        return $"pbkdf2-sha256:{Iterations}:{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
-    }
 
-    private static bool VerifyPassword(string encoded, string password)
-    {
-        try
-        {
-            var parts = encoded.Split(':');
-            if (parts.Length != 4 || parts[0] != "pbkdf2-sha256") return false;
-            if (!int.TryParse(parts[1], out int iterations) || iterations < 100_000 || iterations > 1_000_000) return false;
-
-            byte[] salt = Convert.FromBase64String(parts[2]);
-            byte[] expected = Convert.FromBase64String(parts[3]);
-            if (salt.Length < 16 || expected.Length < 24 || expected.Length > 64) return false;
-
-            byte[] actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
-            return CryptographicOperations.FixedTimeEquals(actual, expected);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private sealed record LoginFailureState(int Count, DateTimeOffset FirstFailure, DateTimeOffset LockedUntil);
 }

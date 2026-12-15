@@ -87,7 +87,7 @@ public sealed class ModelLabModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ModelLabError"] = ex.Message;
+            TempData["ModelLabError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage();
         }
     }
@@ -101,7 +101,7 @@ public sealed class ModelLabModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ModelLabError"] = ex.Message;
+            TempData["ModelLabError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage();
         }
     }
@@ -133,7 +133,7 @@ public sealed class ModelLabModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ModelLabError"] = "Не удалось сформировать Excel-отчёт: " + ex.Message;
+            TempData["ModelLabError"] = "Не удалось сформировать Excel-отчёт: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage(new { runId });
         }
     }
@@ -174,7 +174,7 @@ public sealed class ModelLabModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ModelLabError"] = ex.Message;
+            TempData["ModelLabError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             return RedirectToPage(new { scenario = selected.ToString() });
         }
     }

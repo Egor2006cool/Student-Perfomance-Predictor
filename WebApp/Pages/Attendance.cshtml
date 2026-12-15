@@ -164,7 +164,7 @@ else if (journal is not null)
 }
 
 @section Scripts {
-<script>
+<script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
 (() => {
     const button = document.getElementById('mark-all-present');
     if (!button) return;

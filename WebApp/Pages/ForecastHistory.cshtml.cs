@@ -51,7 +51,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
@@ -68,7 +68,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
@@ -85,7 +85,7 @@ public sealed class ForecastHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["ForecastHistoryError"] = ex.Message;
+            TempData["ForecastHistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { q });
@@ -210,12 +210,7 @@ public sealed class ForecastHistoryModel : PageModel
         => builder.AppendLine(string.Join(",", values.Select(CsvText)));
 
     private static string CsvText(string? value)
-    {
-        string text = value ?? "";
-        if (text.Length > 0 && (text[0] == '=' || text[0] == '+' || text[0] == '-' || text[0] == '@' || text[0] == '\t' || text[0] == '\r'))
-            text = "'" + text;
-        return "\"" + text.Replace("\"", "\"\"") + "\"";
-    }
+        => StudentPerformance.Web.Services.CsvExportSanitizer.EscapeCell(value);
 
     private static string Number(float value)
         => value.ToString("0.####", CultureInfo.InvariantCulture);

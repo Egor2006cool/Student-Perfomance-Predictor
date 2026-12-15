@@ -197,11 +197,25 @@ else if (journal is not null)
                     {
                         var prediction = Model.Predictions.FirstOrDefault(x => x.StudentId == input.StudentId);
                         <tr>
-                            <td><strong>@input.FullName</strong></td>
+                            <td>
+                                <strong>@input.FullName</strong>
+                                @if (prediction?.IsPreliminary == true)
+                                {
+                                    <small class="history-source-subtext">Предварительный прогноз</small>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(prediction?.FeatureRangeWarning))
+                                {
+                                    <small class="history-source-subtext">@prediction.FeatureRangeWarning</small>
+                                }
+                                @if (input.PendingGradingTasks > 0)
+                                {
+                                    <small class="history-source-subtext">Ожидает оценки: @input.PendingGradingTasks</small>
+                                }
+                            </td>
                             <td>@(input.HasAttendanceData ? input.AttendanceRate.ToString("0.#") + "%" : "—")</td>
                             <td>@(input.CurrentAverageValue?.ToString("0.00") ?? "—")</td>
-                            <td>@(input.AssignedTasks > 0 ? input.AssignmentCompletionRate.ToString("0.#") + "%" : "—")</td>
-                            <td>@(input.CompletedDueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>@(input.DueDateAssignments > 0 ? input.AssignmentCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>@(input.DueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
                             <td>
                                 @if (input.PreviousFinalGrade.HasValue)
                                 {
@@ -215,9 +229,18 @@ else if (journal is not null)
                             </td>
                             @if (prediction is not null)
                             {
-                                <td><strong class="prediction-value">@prediction.ExpertFormulaPrediction.ToString("0.00")</strong></td>
-                                <td><strong class="prediction-value">@prediction.SdcaPrediction.ToString("0.00")</strong></td>
-                                <td><strong class="prediction-value">@prediction.FastForestPrediction.ToString("0.00")</strong></td>
+                                <td>
+                                    <strong class="prediction-value">@prediction.ExpertFormulaPrediction.ToString("0.00")</strong>
+                                    <small>Ориентир ±RMSE: @prediction.ExpertFormulaLowerBound.ToString("0.00")–@prediction.ExpertFormulaUpperBound.ToString("0.00")</small>
+                                </td>
+                                <td>
+                                    <strong class="prediction-value">@prediction.SdcaPrediction.ToString("0.00")</strong>
+                                    <small>Ориентир ±RMSE: @prediction.SdcaLowerBound.ToString("0.00")–@prediction.SdcaUpperBound.ToString("0.00")</small>
+                                </td>
+                                <td>
+                                    <strong class="prediction-value">@prediction.FastForestPrediction.ToString("0.00")</strong>
+                                    <small>Ориентир ±RMSE: @prediction.FastForestLowerBound.ToString("0.00")–@prediction.FastForestUpperBound.ToString("0.00")</small>
+                                </td>
                             }
                             else
                             {
@@ -276,7 +299,7 @@ else if (journal is not null)
                 <span>Сохраняется снимок текущих показателей и трёх прогнозов по всем студентам, для которых достаточно данных.</span>
             </div>
             <p class="prediction-footnote">
-                Метрики моделей рассчитаны на тестовой части синтетической выборки и не являются гарантией точности для конкретного студента.
+                Метрики моделей рассчитаны на тестовой части синтетической выборки и не являются гарантией точности для конкретного студента. Диапазон ±RMSE — ориентир по типичной ошибке модели, а не доверительный интервал или гарантия результата.
                 Реальные записи используются только для расчёта прогнозов и прозрачных рекомендаций по учебным показателям. Предыдущая итоговая оценка учитывается, только если исходный период завершился до начала текущего.
                 Пороговые значения рекомендаций — внутренние аналитические ориентиры, а не официальные нормативы университета. Сохранённый снимок не меняет оценки и задания в журнале. Фактический результат будет автоматически сопоставлен с прогнозом после его внесения в разделе «Академическая история».
             </p>
@@ -544,7 +567,7 @@ else if (journal is not null)
 }
 
 @section Scripts {
-<script>
+<script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
 (() => {
     const picker = document.getElementById('template-picker');
     if (picker) {

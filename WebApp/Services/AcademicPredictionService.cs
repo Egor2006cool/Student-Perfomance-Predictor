@@ -19,12 +19,25 @@ public sealed class AcademicPredictionService
     private readonly MLContext _mlContext;
     private PredictionEngine<AcademicObservation, AcademicPrediction> _sdcaEngine = null!;
     private PredictionEngine<AcademicObservation, AcademicPrediction> _fastForestEngine = null!;
+    private ITransformer? _sdcaModel;
+    private ITransformer? _fastForestModel;
     private readonly object _predictionSync = new();
+    private readonly Dictionary<string, (float Min, float Max)> _trainingRanges = new(StringComparer.Ordinal);
+    private readonly AcademicPredictionModelCache _modelCache;
+    private readonly ILogger<AcademicPredictionService> _logger;
 
     public AcademicPredictionMetrics Metrics { get; }
+    public bool ModelsLoadedFromCache { get; private set; }
+    public string? ModelCacheIssue { get; private set; }
 
-    public AcademicPredictionService()
+    public AcademicPredictionService(
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        ILogger<AcademicPredictionService> logger,
+        ILogger<AcademicPredictionModelCache> modelCacheLogger)
     {
+        _logger = logger;
+        _modelCache = new AcademicPredictionModelCache(configuration, environment, modelCacheLogger);
         _mlContext = new MLContext(seed: AcademicModelConfiguration.DefaultSplitSeed);
 
         var options = new SyntheticAcademicDataOptions
@@ -42,8 +55,34 @@ public sealed class AcademicPredictionService
             dataView,
             testFraction: AcademicModelConfiguration.DefaultTestFraction,
             seed: AcademicModelConfiguration.DefaultSplitSeed);
+        var trainingRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
+            split.TrainSet, reuseRowObject: false).ToList();
+        CaptureTrainingRanges(trainingRows);
 
-        TrainModels(split.TrainSet);
+        if (_modelCache.TryLoad(_mlContext, out var cachedSdca, out var cachedForest, out var cacheIssue))
+        {
+            _sdcaModel = cachedSdca;
+            _fastForestModel = cachedForest;
+            _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_sdcaModel!);
+            _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_fastForestModel!);
+            ModelsLoadedFromCache = true;
+        }
+        else
+        {
+            ModelCacheIssue = cacheIssue;
+            if (!string.IsNullOrWhiteSpace(cacheIssue))
+                _logger.LogInformation("Web model cache: {CacheIssue}", cacheIssue);
+            TrainModels(split.TrainSet);
+            try
+            {
+                _modelCache.Save(_mlContext, _sdcaModel!, _fastForestModel!, split.TrainSet.Schema);
+            }
+            catch (Exception ex)
+            {
+                ModelCacheIssue = "Не удалось сохранить кэш веб-моделей.";
+                _logger.LogWarning(ex, "Unable to persist the web prediction model cache.");
+            }
+        }
 
         var testRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
             split.TestSet,
@@ -80,14 +119,79 @@ public sealed class AcademicPredictionService
 
         lock (_predictionSync)
         {
+            float expert = SafePrediction(CalculateExpertFormula(observation));
+            float sdca = SafePrediction(_sdcaEngine.Predict(observation).PredictedFinalGrade);
+            float forest = SafePrediction(_fastForestEngine.Predict(observation).PredictedFinalGrade);
+            string rangeWarning = GetFeatureRangeWarning(observation);
+
             return new AcademicPredictionRow
             {
                 StudentId = input.StudentId,
-                ExpertFormulaPrediction = SafePrediction(CalculateExpertFormula(observation)),
-                SdcaPrediction = SafePrediction(_sdcaEngine.Predict(observation).PredictedFinalGrade),
-                FastForestPrediction = SafePrediction(_fastForestEngine.Predict(observation).PredictedFinalGrade)
+                IsPreliminary = input.IsPreliminary,
+                FeatureRangeWarning = rangeWarning,
+                ExpertFormulaPrediction = expert,
+                SdcaPrediction = sdca,
+                FastForestPrediction = forest,
+                ExpertFormulaLowerBound = Math.Max(0f, expert - (float)Metrics.ExpertFormula.RMSE),
+                ExpertFormulaUpperBound = Math.Min(10f, expert + (float)Metrics.ExpertFormula.RMSE),
+                SdcaLowerBound = Math.Max(0f, sdca - (float)Metrics.Sdca.RMSE),
+                SdcaUpperBound = Math.Min(10f, sdca + (float)Metrics.Sdca.RMSE),
+                FastForestLowerBound = Math.Max(0f, forest - (float)Metrics.FastForest.RMSE),
+                FastForestUpperBound = Math.Min(10f, forest + (float)Metrics.FastForest.RMSE)
             };
         }
+    }
+
+    public string GetFeatureRangeWarning(JournalPredictionInputRow input)
+    {
+        if (input is null) throw new ArgumentNullException(nameof(input));
+        var observation = new AcademicObservation
+        {
+            AttendanceRate = input.AttendanceRate,
+            CurrentAverageGrade = (float)(input.CurrentAverageValue ?? 0m),
+            AssignmentCompletionRate = input.AssignmentCompletionRate,
+            OnTimeCompletionRate = input.OnTimeCompletionRate,
+            PreviousFinalGrade = input.PreviousFinalGrade.HasValue ? (float)input.PreviousFinalGrade.Value : 0f,
+            HasPreviousFinalGrade = input.PreviousFinalGrade.HasValue ? 1f : 0f
+        };
+        return GetFeatureRangeWarning(observation);
+    }
+
+    private void CaptureTrainingRanges(IReadOnlyCollection<AcademicObservation> rows)
+    {
+        _trainingRanges.Clear();
+        AddRange(nameof(AcademicObservation.AttendanceRate), rows.Select(x => x.AttendanceRate));
+        AddRange(nameof(AcademicObservation.CurrentAverageGrade), rows.Select(x => x.CurrentAverageGrade));
+        AddRange(nameof(AcademicObservation.AssignmentCompletionRate), rows.Select(x => x.AssignmentCompletionRate));
+        AddRange(nameof(AcademicObservation.OnTimeCompletionRate), rows.Select(x => x.OnTimeCompletionRate));
+        AddRange(nameof(AcademicObservation.PreviousFinalGrade),
+            rows.Where(x => x.HasPreviousFinalGrade >= 0.5f).Select(x => x.PreviousFinalGrade));
+    }
+
+    private void AddRange(string feature, IEnumerable<float> values)
+    {
+        var finite = values.Where(x => !float.IsNaN(x) && !float.IsInfinity(x)).ToList();
+        if (finite.Count > 0) _trainingRanges[feature] = (finite.Min(), finite.Max());
+    }
+
+    private string GetFeatureRangeWarning(AcademicObservation row)
+    {
+        var outside = new List<string>();
+        CheckRange(nameof(row.AttendanceRate), row.AttendanceRate, "посещаемость", outside);
+        CheckRange(nameof(row.CurrentAverageGrade), row.CurrentAverageGrade, "текущий средний балл", outside);
+        CheckRange(nameof(row.AssignmentCompletionRate), row.AssignmentCompletionRate, "выполнение заданий", outside);
+        CheckRange(nameof(row.OnTimeCompletionRate), row.OnTimeCompletionRate, "своевременность", outside);
+        if (row.HasPreviousFinalGrade >= 0.5f)
+            CheckRange(nameof(row.PreviousFinalGrade), row.PreviousFinalGrade, "предыдущая итоговая оценка", outside);
+        return outside.Count == 0 ? "" :
+            "Внимание: признаки выходят за фактически наблюдавшийся диапазон синтетических обучающих данных: "
+            + string.Join(", ", outside) + ". Прогноз в такой ситуации менее надёжен.";
+    }
+
+    private void CheckRange(string key, float value, string label, List<string> outside)
+    {
+        if (_trainingRanges.TryGetValue(key, out var range) && (value < range.Min || value > range.Max))
+            outside.Add($"{label} ({value:0.##}; диапазон {range.Min:0.##}–{range.Max:0.##})");
     }
 
     private void TrainModels(IDataView trainingSet)
@@ -111,7 +215,7 @@ public sealed class AcademicPredictionService
 
         var sdcaPredictor = _mlContext.Regression.Trainers.Sdca(sdcaOptions)
             .Fit(sdcaTrainingFeatures);
-        ITransformer sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
+        _sdcaModel = sdcaFeatureTransformer.Append(sdcaPredictor);
 
         var forestFeaturePipeline = _mlContext.Transforms.Concatenate(
             "Features", AcademicModelConfiguration.GetFeatureColumnNames());
@@ -125,10 +229,10 @@ public sealed class AcademicPredictionService
             numberOfLeaves: AcademicModelConfiguration.FastForestNumberOfLeaves,
             minimumExampleCountPerLeaf: AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf)
             .Fit(forestTrainingFeatures);
-        ITransformer forestModel = forestFeatureTransformer.Append(forestPredictor);
+        _fastForestModel = forestFeatureTransformer.Append(forestPredictor);
 
-        _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(sdcaModel);
-        _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(forestModel);
+        _sdcaEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_sdcaModel);
+        _fastForestEngine = _mlContext.Model.CreatePredictionEngine<AcademicObservation, AcademicPrediction>(_fastForestModel);
     }
 
     private static AcademicPredictionMetric Evaluate(
@@ -174,25 +278,7 @@ public sealed class AcademicPredictionService
     }
 
     private static float CalculateExpertFormula(AcademicObservation input)
-    {
-        float weightedSum =
-            0.45f * (input.CurrentAverageGrade / 10f) +
-            0.15f * (input.AttendanceRate / 100f) +
-            0.15f * (input.AssignmentCompletionRate / 100f) +
-            0.10f * (input.OnTimeCompletionRate / 100f);
-
-        float totalWeight = 0.85f;
-
-        if (input.HasPreviousFinalGrade >= 0.5f)
-        {
-            weightedSum += 0.15f * (input.PreviousFinalGrade / 10f);
-            totalWeight += 0.15f;
-        }
-
-        return totalWeight > 0f
-            ? Clamp((weightedSum / totalWeight) * 10f, 0f, 10f)
-            : 0f;
-    }
+        => AcademicPredictionMath.CalculateExpertFormula(input);
 
     private static float SafePrediction(float value)
     {
@@ -226,7 +312,15 @@ public sealed class AcademicPredictionMetric
 public sealed class AcademicPredictionRow
 {
     public string StudentId { get; set; } = "";
+    public bool IsPreliminary { get; set; }
+    public string FeatureRangeWarning { get; set; } = "";
     public float ExpertFormulaPrediction { get; set; }
+    public float ExpertFormulaLowerBound { get; set; }
+    public float ExpertFormulaUpperBound { get; set; }
     public float SdcaPrediction { get; set; }
+    public float SdcaLowerBound { get; set; }
+    public float SdcaUpperBound { get; set; }
     public float FastForestPrediction { get; set; }
+    public float FastForestLowerBound { get; set; }
+    public float FastForestUpperBound { get; set; }
 }

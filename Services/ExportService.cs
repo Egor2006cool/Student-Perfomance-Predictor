@@ -124,7 +124,7 @@ namespace StudentPerformancePredictor.Services
                 ws.Cell(2, 2).Style.Font.Italic = true;
 
                 ws.Cell(3, 1).Value = "Студент:";
-                ws.Cell(3, 2).Value = SafeStudentName(student);
+                ws.Cell(3, 2).SetValue(SafeStudentName(student));
                 ws.Range(3, 2, 3, 3).Merge();
                 ws.Cell(3, 1).Style.Font.Bold = true;
                 ws.Cell(3, 2).Style.Font.Bold = true;

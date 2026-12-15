@@ -106,7 +106,7 @@ public sealed class SetupModel : PageModel
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
             ClearPasswords();
             return Page();
         }

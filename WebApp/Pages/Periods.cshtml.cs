@@ -54,7 +54,7 @@ public sealed class PeriodsModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать учебный год: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать учебный год: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData();
             return Page();
         }
@@ -79,7 +79,7 @@ public sealed class PeriodsModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать период: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать период: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData();
             return Page();
         }

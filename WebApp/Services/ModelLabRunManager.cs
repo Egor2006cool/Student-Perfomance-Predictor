@@ -22,8 +22,14 @@ public sealed class ModelLabRunSnapshot
 public sealed class ModelLabRunManager
 {
     private readonly object _sync = new();
+    private readonly ILogger<ModelLabRunManager> _logger;
     private ModelLabRunSnapshot? _latest;
     private CancellationTokenSource? _activeCancellation;
+
+    public ModelLabRunManager(ILogger<ModelLabRunManager> logger)
+    {
+        _logger = logger;
+    }
 
     private sealed class CallbackProgress<T> : IProgress<T>
     {
@@ -221,13 +227,14 @@ public sealed class ModelLabRunManager
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Model laboratory run {RunId} failed ({RunKind}).", id, kind);
                 lock (_sync)
                 {
                     if (_latest?.Id != id)
                         return;
 
                     _latest.Status = "Failed";
-                    _latest.Error = ex.Message;
+                    _latest.Error = "Проверка не завершилась. Подробности записаны в журнал приложения.";
                     _latest.Message = "Во время проверки произошла ошибка.";
                     _latest.FinishedAt = DateTime.Now;
                 }
