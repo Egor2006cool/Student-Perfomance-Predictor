@@ -49,12 +49,14 @@ public sealed class AcademicPredictionService
         };
 
         var observations = new SyntheticAcademicDataGenerator(options).Generate();
-        CaptureTrainingRanges(observations);
         IDataView dataView = _mlContext.Data.LoadFromEnumerable(observations);
         var split = _mlContext.Data.TrainTestSplit(
             dataView,
             testFraction: AcademicModelConfiguration.DefaultTestFraction,
             seed: AcademicModelConfiguration.DefaultSplitSeed);
+        var trainingRows = _mlContext.Data.CreateEnumerable<AcademicObservation>(
+            split.TrainSet, reuseRowObject: false).ToList();
+        CaptureTrainingRanges(trainingRows);
 
         if (_modelCache.TryLoad(_mlContext, out var cachedSdca, out var cachedForest, out var cacheIssue))
         {
