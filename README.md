@@ -14,9 +14,9 @@ Student Performance Predictor is a desktop application with a local teacher web 
 
 ## Running the application
 
-For the packaged Windows application, launch `StudentPerformancePredictor.exe`. The launcher starts the bundled teacher cabinet locally and opens it in the default browser.
+For the packaged Windows application, launch `StudentPerformancePredictor.exe`. In the standard local desktop configuration, the launcher starts the bundled teacher cabinet and opens it in the default browser. The local listener uses `http://127.0.0.1:5080`.
 
-The local cabinet listens on `http://127.0.0.1:5080`. It is intended for local use and should not be exposed directly to a public network.
+The following storage paths apply to the local desktop configuration. The README describes local launcher usage only.
 
 The desktop and web parts use the same local SQLite database:
 
