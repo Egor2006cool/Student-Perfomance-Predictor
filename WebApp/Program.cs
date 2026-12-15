@@ -96,7 +96,7 @@ builder.Services.AddRateLimiter(options =>
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
         if (HttpMethods.IsPost(context.Request.Method)
-            && context.Request.Path.Equals("/Login", StringComparison.OrdinalIgnoreCase))
+            && string.Equals(context.Request.Path.Value, "/Login", StringComparison.OrdinalIgnoreCase))
         {
             var key = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
             return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
