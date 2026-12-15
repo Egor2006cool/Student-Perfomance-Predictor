@@ -41,7 +41,7 @@ public sealed class UsersModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadUsers();
             return Page();
         }
@@ -78,7 +78,7 @@ public sealed class UsersModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadUsers();
             return Page();
         }
@@ -99,7 +99,7 @@ public sealed class UsersModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, ex.Message);
+            ModelState.AddModelError(string.Empty, StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadUsers();
             return Page();
         }
