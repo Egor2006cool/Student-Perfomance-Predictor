@@ -222,15 +222,14 @@
                     <td>
                         @if (row.HasActualFinalGrade)
                         {
-                            <form method="post" asp-page-handler="ClearLegacyGrade"
-                                  onsubmit="return confirm('Убрать сохранённую фактическую оценку? Сам прогноз останется в истории.');">
+                            <form method="post" asp-page-handler="ClearLegacyGrade" data-confirm="Убрать сохранённую фактическую оценку? Сам прогноз останется в истории.">
                                 <input type="hidden" name="id" value="@row.Id" />
                                 <input type="hidden" name="q" value="@Model.Search" />
                                 <button class="btn btn-small btn-secondary" type="submit">Убрать факт</button>
                             </form>
                         }
                         <form method="post" asp-page-handler="DeleteLegacy" class="legacy-delete-form"
-                              onsubmit="return confirm('Безвозвратно удалить эту запись старой истории прогнозов? Это действие нельзя отменить.');">
+                              data-confirm="Безвозвратно удалить эту запись старой истории прогнозов? Это действие нельзя отменить.">
                             <input type="hidden" name="id" value="@row.Id" />
                             <input type="hidden" name="q" value="@Model.Search" />
                             <button class="btn btn-small btn-danger" type="submit">Удалить запись</button>
@@ -242,3 +241,16 @@
         </table>
     </div>
 </section>
+
+@section Scripts {
+<script nonce="@(Context.Items["CspNonce"])">
+(() => {
+    document.querySelectorAll('form[data-confirm]').forEach(form => {
+        form.addEventListener('submit', event => {
+            const message = form.getAttribute('data-confirm') || 'Подтвердите действие.';
+            if (!window.confirm(message)) event.preventDefault();
+        });
+    });
+})();
+</script>
+}
