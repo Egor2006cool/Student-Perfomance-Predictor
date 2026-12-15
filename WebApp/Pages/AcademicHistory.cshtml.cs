@@ -51,7 +51,7 @@ public sealed class AcademicHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            TempData["HistoryError"] = ex.Message;
+            TempData["HistoryError"] = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return RedirectToPage(new { periodId, disciplineId });
@@ -88,7 +88,7 @@ public sealed class AcademicHistoryModel : PageModel
         }
         catch (Exception ex)
         {
-            LoadError = ex.Message;
+            LoadError = StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex);
         }
 
         return Page();
