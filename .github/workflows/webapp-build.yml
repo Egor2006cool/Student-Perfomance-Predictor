@@ -12,6 +12,7 @@ on:
       - "*.cs"
       - "Services/**"
       - "Models/**"
+      - "tests/**"
       - ".github/workflows/webapp-build.yml"
   pull_request:
     paths:
@@ -39,6 +40,9 @@ jobs:
         run: dotnet restore WebApp/StudentPerformance.Web.csproj
       - name: Build
         run: dotnet build WebApp/StudentPerformance.Web.csproj --no-restore --configuration Release
+
+      - name: Run automated regression tests
+        run: dotnet test tests/StudentPerformance.Web.Tests/StudentPerformance.Web.Tests.csproj --configuration Release
 
   winforms-build:
     runs-on: windows-latest
