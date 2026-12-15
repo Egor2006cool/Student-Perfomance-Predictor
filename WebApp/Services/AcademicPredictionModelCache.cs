@@ -14,9 +14,14 @@ public sealed class AcademicPredictionModelCache
     private const string FormatVersion = "1";
     private readonly string _directory;
     private readonly string _signature;
+    private readonly ILogger<AcademicPredictionModelCache> _logger;
 
-    public AcademicPredictionModelCache(IConfiguration configuration, IWebHostEnvironment environment)
+    public AcademicPredictionModelCache(
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        ILogger<AcademicPredictionModelCache> logger)
     {
+        _logger = logger;
         var configuredPath = configuration["SPP_MODEL_CACHE_PATH"];
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
@@ -86,7 +91,8 @@ public sealed class AcademicPredictionModelCache
         {
             sdca = null;
             forest = null;
-            issue = "Не удалось прочитать кэш моделей (" + ex.GetType().Name + "); будет выполнено обучение.";
+            issue = "Не удалось прочитать кэш моделей; будет выполнено обучение.";
+            _logger.LogWarning(ex, "The web prediction-model cache is invalid; models will be retrained.");
             return false;
         }
     }
@@ -135,11 +141,20 @@ public sealed class AcademicPredictionModelCache
         File.Move(source, destination);
     }
 
-    private static void DeleteQuietly(string path)
+    private void DeleteQuietly(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogDebug(ex, "Could not remove temporary model-cache file {Path}.", path);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied while removing temporary model-cache file {Path}.", path);
+        }
     }
 
     private static string ComputeHash(string path)
