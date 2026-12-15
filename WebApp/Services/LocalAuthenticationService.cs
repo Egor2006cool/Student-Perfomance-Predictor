@@ -52,8 +52,9 @@ public sealed class LocalAuthenticationService
         var key = safeUserName.ToUpperInvariant();
         var now = DateTimeOffset.UtcNow;
 
-        // Lockout is account-based, not IP-based: changing networks does not reset it.
-        if (_store.GetLoginLockout(key, now).HasValue)
+        // Persist account lockouts only for syntactically valid usernames.
+        // Overlong/malformed names must not collide with a real account after truncation.
+        if (validUserName && _store.GetLoginLockout(key, now).HasValue)
         {
             lockedOut = true;
             return null;
@@ -72,7 +73,8 @@ public sealed class LocalAuthenticationService
             return user;
         }
 
-        lockedOut = _store.RegisterFailedLogin(key, now, MaxFailures, FailureWindow, LockoutDuration);
+        lockedOut = validUserName &&
+            _store.RegisterFailedLogin(key, now, MaxFailures, FailureWindow, LockoutDuration);
 
         WriteAudit(user?.Id, safeUserName, user?.Role ?? "", "auth.login_failed",
             "authentication", user?.Id.ToString(), "Неудачная попытка входа.", remoteIp ?? string.Empty);
