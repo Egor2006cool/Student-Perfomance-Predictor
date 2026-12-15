@@ -243,7 +243,7 @@
 </section>
 
 @section Scripts {
-<script nonce="@(Context.Items["CspNonce"])">
+<script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
 (() => {
     document.querySelectorAll('form[data-confirm]').forEach(form => {
         form.addEventListener('submit', event => {
