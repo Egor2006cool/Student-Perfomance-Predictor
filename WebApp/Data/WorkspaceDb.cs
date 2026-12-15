@@ -1409,9 +1409,51 @@ ORDER BY s.FullName, c.Name, a.CreatedAt, a.TitleSnapshot;";
             .ToDictionary(x => x.StudentId, StringComparer.Ordinal);
         var assignments = GetJournalAssignments(journalId)
             .GroupBy(x => x.StudentId)
-            .ToDictionary(x => x.Key, x => x.ToList(), StringComparer.Ordinal);
+            .ToDictionary(x => x.Key, x => x.ToList());
         var previousGrades = GetPreviousFinalGradesForJournal(journalId)
             .ToDictionary(x => x.StudentId, StringComparer.Ordinal);
+
+        // Build feature inputs from actual submissions, not only from selected graded attempts.
+        var assignmentFeatures = new Dictionary<string, List<JournalAssignmentFeatureInput>>(StringComparer.Ordinal);
+        using (var connection = Open())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = @"
+SELECT a.StudentId,
+       a.DueDate,
+       EXISTS (
+           SELECT 1 FROM WorkspaceTaskAttempts submitted
+           WHERE submitted.AssignedTaskId = a.Id
+       ) AS HasSubmission,
+       EXISTS (
+           SELECT 1 FROM WorkspaceTaskAttempts graded
+           WHERE graded.AssignedTaskId = a.Id AND graded.Grade IS NOT NULL
+       ) AS HasGradedSubmission,
+       EXISTS (
+           SELECT 1 FROM WorkspaceTaskAttempts onTime
+           WHERE onTime.AssignedTaskId = a.Id
+             AND substr(onTime.SubmittedAt, 1, 10) <= a.DueDate
+       ) AS HasOnTimeSubmission
+FROM WorkspaceAssignedTasks a
+WHERE a.JournalId = @journal AND a.DueDate IS NOT NULL;";
+            command.Parameters.AddWithValue("@journal", journalId);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                string studentId = reader.GetString(0);
+                if (!assignmentFeatures.TryGetValue(studentId, out var rows))
+                {
+                    rows = new List<JournalAssignmentFeatureInput>();
+                    assignmentFeatures[studentId] = rows;
+                }
+
+                rows.Add(new JournalAssignmentFeatureInput(
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.GetInt64(2) != 0,
+                    reader.GetInt64(3) != 0,
+                    reader.GetInt64(4) != 0));
+            }
+        }
 
         // Only completed and marked sessions up to the current date are used.
         // Excused absences are excluded from the attendance denominator.
@@ -1430,7 +1472,6 @@ WHERE session.JournalId = @journal
 GROUP BY a.StudentId;";
             command.Parameters.AddWithValue("@journal", journalId);
             command.Parameters.AddWithValue("@today", DateTime.Today.ToString("yyyy-MM-dd"));
-
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
@@ -1449,23 +1490,19 @@ GROUP BY a.StudentId;";
             assignments.TryGetValue(student.StudentId, out var studentAssignments);
             previousGrades.TryGetValue(student.StudentId, out var previous);
             attendance.TryGetValue(student.StudentId, out var attendanceCounts);
+            assignmentFeatures.TryGetValue(student.StudentId, out var studentFeatureAssignments);
 
             studentAssignments ??= new List<JournalAssignmentRow>();
+            studentFeatureAssignments ??= new List<JournalAssignmentFeatureInput>();
             int assignedCount = studentAssignments.Count;
-            int completedCount = studentAssignments.Count(x => x.SelectedGrade.HasValue);
-            var withDueDates = studentAssignments
-                .Where(x => !string.IsNullOrWhiteSpace(x.DueDate))
-                .ToList();
-
-            int completedDueDateCount = withDueDates.Count(x => x.SelectedGrade.HasValue);
-            int onTimeCount = withDueDates.Count(x =>
-                x.SelectedGrade.HasValue &&
-                !string.IsNullOrWhiteSpace(x.SelectedSubmittedAt) &&
-                x.SelectedSubmittedAt.Length >= 10 &&
-                string.CompareOrdinal(x.SelectedSubmittedAt.Substring(0, 10), x.DueDate) <= 0);
-
             int eligibleSessions = attendanceCounts == null ? 0 : attendanceCounts[0];
             int attendedSessions = attendanceCounts == null ? 0 : attendanceCounts[1];
+
+            var featureMetrics = JournalPredictionFeatureCalculator.Calculate(
+                studentFeatureAssignments,
+                eligibleSessions,
+                attendedSessions,
+                DateTime.Today);
 
             result.Add(new JournalPredictionInputRow
             {
@@ -1475,20 +1512,15 @@ GROUP BY a.StudentId;";
                 CoveragePercent = summary?.CoveragePercent ?? 0m,
                 GradedTasks = summary?.GradedTasks ?? 0,
                 AssignedTasks = assignedCount,
-                AttendanceSessions = eligibleSessions,
-                AttendedSessions = attendedSessions,
-                AttendanceRate = eligibleSessions > 0
-                    ? (float)attendedSessions / eligibleSessions * 100f
-                    : 0f,
-                CompletedTasks = completedCount,
-                AssignmentCompletionRate = assignedCount > 0
-                    ? (float)completedCount / assignedCount * 100f
-                    : 0f,
-                DueDateAssignments = withDueDates.Count,
-                CompletedDueDateAssignments = completedDueDateCount,
-                OnTimeCompletionRate = completedDueDateCount > 0
-                    ? (float)onTimeCount / completedDueDateCount * 100f
-                    : 0f,
+                AttendanceSessions = featureMetrics.MarkedSessions,
+                AttendedSessions = featureMetrics.AttendedSessions,
+                AttendanceRate = featureMetrics.AttendanceRate,
+                CompletedTasks = featureMetrics.SubmittedDueDateAssignments,
+                AssignmentCompletionRate = featureMetrics.AssignmentCompletionRate,
+                DueDateAssignments = featureMetrics.MaturedDueDateAssignments,
+                CompletedDueDateAssignments = featureMetrics.SubmittedDueDateAssignments,
+                PendingGradingTasks = featureMetrics.PendingGradingTasks,
+                OnTimeCompletionRate = featureMetrics.OnTimeCompletionRate,
                 PreviousFinalGrade = previous?.FinalGrade,
                 PreviousPeriodName = previous?.PeriodName ?? ""
             });
