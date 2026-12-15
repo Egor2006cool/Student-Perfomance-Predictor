@@ -180,9 +180,13 @@ public sealed class AcademicPredictionModelCache
             "Records=" + AcademicModelConfiguration.DefaultRecordCount,
             "DataSeed=" + AcademicModelConfiguration.DefaultDataSeed,
             "SplitSeed=" + AcademicModelConfiguration.DefaultSplitSeed,
+            "TestFraction=" + AcademicModelConfiguration.DefaultTestFraction.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            "MissingPreviousGradeProbability=" + AcademicModelConfiguration.MissingPreviousGradeProbability.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+            "NoiseStandardDeviation=" + AcademicModelConfiguration.NoiseStandardDeviation.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             "Scenario=" + AcademicModelConfiguration.ProductionScenario,
+            "TrainingPipelineVersion=1",
             "Features=" + string.Join(",", AcademicModelConfiguration.GetFeatureColumnNames()),
-            "SDCA=" + AcademicModelConfiguration.SdcaL2Regularization + ":" + AcademicModelConfiguration.SdcaMaximumNumberOfIterations,
+            "SDCA=" + AcademicModelConfiguration.SdcaL2Regularization + ":" + AcademicModelConfiguration.SdcaMaximumNumberOfIterations + ":" + AcademicModelConfiguration.SdcaShuffle + ":" + AcademicModelConfiguration.SdcaNumberOfThreads,
             "FastForest=" + AcademicModelConfiguration.FastForestNumberOfTrees + ":" + AcademicModelConfiguration.FastForestNumberOfLeaves + ":" + AcademicModelConfiguration.FastForestMinimumExampleCountPerLeaf
         });
         using var sha = SHA256.Create();
