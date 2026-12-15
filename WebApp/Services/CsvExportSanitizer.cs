@@ -7,7 +7,7 @@ public static class CsvExportSanitizer
     {
         string text = value ?? "";
         if (text.Length > 0 && (text[0] == '=' || text[0] == '+' || text[0] == '-' ||
-            text[0] == '@' || text[0] == '\\t' || text[0] == '\\r'))
+            text[0] == '@' || text[0] == '\t' || text[0] == '\r'))
             text = "'" + text;
         return "\"" + text.Replace("\"", "\"\"") + "\"";
     }
