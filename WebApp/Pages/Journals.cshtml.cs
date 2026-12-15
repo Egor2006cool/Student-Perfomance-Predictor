@@ -63,7 +63,7 @@ public sealed class JournalsModel : PageModel
         }
         catch (Exception ex)
         {
-            ModelState.AddModelError(string.Empty, "Не удалось создать журнал: " + ex.Message);
+            ModelState.AddModelError(string.Empty, "Не удалось создать журнал: " + StudentPerformance.Web.Services.WorkspacePageErrors.UserMessage(HttpContext, ex));
             LoadData();
             return Page();
         }
