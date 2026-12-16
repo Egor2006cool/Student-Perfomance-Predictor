@@ -119,6 +119,121 @@ public sealed class PredictionFeatureTests
         Assert.Contains(recommendations, x => x.Title == "Текущая успеваемость" && x.IsCritical);
         Assert.Contains(recommendations, x => x.Title == "Выполнение заданий" && x.IsCritical);
     }
+
+
+    [Fact]
+    public void RecommendationKnowledgeBase_HasUniqueIdsAndTenSubjectRules()
+    {
+        var rules = AcademicRecommendationKnowledgeBase.Rules;
+
+        Assert.Equal(11, rules.Count);
+        Assert.Equal(10, rules.Count(x => !x.IsFallback));
+        Assert.Single(rules.Where(x => x.IsFallback));
+        Assert.Equal(rules.Count, rules.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(rules, rule =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(rule.Id));
+            Assert.False(string.IsNullOrWhiteSpace(rule.ConditionDescription));
+            Assert.False(string.IsNullOrWhiteSpace(rule.MessageTemplate));
+        });
+    }
+
+    [Theory]
+    [InlineData("attendance", 59.9, "R-ATT-01", "Критично", true)]
+    [InlineData("attendance", 60.0, "R-ATT-02", "Важно", false)]
+    [InlineData("attendance", 80.0, "R-GEN-01", "Совет", false)]
+    [InlineData("average", 3.9, "R-AVG-01", "Критично", true)]
+    [InlineData("average", 4.0, "R-AVG-02", "Важно", false)]
+    [InlineData("average", 6.0, "R-GEN-01", "Совет", false)]
+    [InlineData("completion", 59.9, "R-TASK-01", "Критично", true)]
+    [InlineData("completion", 60.0, "R-TASK-02", "Важно", false)]
+    [InlineData("completion", 80.0, "R-GEN-01", "Совет", false)]
+    [InlineData("ontime", 59.9, "R-ONTIME-01", "Критично", true)]
+    [InlineData("ontime", 60.0, "R-ONTIME-02", "Важно", false)]
+    [InlineData("ontime", 80.0, "R-GEN-01", "Совет", false)]
+    [InlineData("previous", 3.9, "R-PREV-01", "Важно", false)]
+    [InlineData("previous", 4.0, "R-PREV-02", "Совет", false)]
+    [InlineData("previous", 6.0, "R-GEN-01", "Совет", false)]
+    public void RecommendationRuleEngine_PreservesThresholdBoundariesAndPriorities(
+        string feature,
+        double value,
+        string expectedRuleId,
+        string expectedPriority,
+        bool expectedCritical)
+    {
+        var input = new JournalPredictionInputRow();
+
+        switch (feature)
+        {
+            case "attendance":
+                input.AttendanceSessions = 3;
+                input.AttendanceRate = (float)value;
+                break;
+            case "average":
+                input.CurrentAverageValue = (decimal)value;
+                break;
+            case "completion":
+                input.DueDateAssignments = 3;
+                input.AssignmentCompletionRate = (float)value;
+                break;
+            case "ontime":
+                input.DueDateAssignments = 3;
+                input.OnTimeCompletionRate = (float)value;
+                break;
+            case "previous":
+                input.PreviousFinalGrade = (decimal)value;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(feature), feature, "Unknown test feature.");
+        }
+
+        var recommendations = new AcademicRecommendationRuleEngine().Evaluate(input);
+        var recommendation = Assert.Single(recommendations);
+
+        Assert.Equal(expectedRuleId, recommendation.RuleId);
+        Assert.Equal(expectedPriority, recommendation.Priority);
+        Assert.Equal(expectedCritical, recommendation.IsCritical);
+        Assert.False(string.IsNullOrWhiteSpace(recommendation.RuleCondition));
+    }
+
+    [Fact]
+    public void RecommendationRuleEngine_DoesNotApplyAttendanceOrTaskRulesWithoutSourceData()
+    {
+        var input = new JournalPredictionInputRow
+        {
+            AttendanceRate = 10f,
+            AssignmentCompletionRate = 10f,
+            OnTimeCompletionRate = 10f,
+            AttendanceSessions = 0,
+            DueDateAssignments = 0
+        };
+
+        var recommendation = Assert.Single(new AcademicRecommendationRuleEngine().Evaluate(input));
+
+        Assert.Equal(AcademicRecommendationKnowledgeBase.FallbackRuleId, recommendation.RuleId);
+    }
+
+    [Fact]
+    public void RecommendationRuleEngine_CanReturnSeveralIndependentRecommendations()
+    {
+        var input = new JournalPredictionInputRow
+        {
+            AttendanceSessions = 4,
+            AttendanceRate = 50f,
+            CurrentAverageValue = 3.5m,
+            DueDateAssignments = 4,
+            AssignmentCompletionRate = 30f,
+            OnTimeCompletionRate = 25f,
+            PreviousFinalGrade = 3m
+        };
+
+        var result = new AcademicRecommendationRuleEngine().Evaluate(input);
+
+        Assert.Equal(5, result.Count);
+        Assert.Equal(5, result.Select(x => x.RuleId).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(result, item => Assert.False(string.IsNullOrWhiteSpace(item.RuleCondition)));
+    }
+
 }
 
 public sealed class SecurityAndExportTests
