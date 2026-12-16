@@ -175,9 +175,11 @@ public sealed class PredictionFeatureTests
             case "completion":
                 input.DueDateAssignments = 3;
                 input.AssignmentCompletionRate = (float)value;
+                input.OnTimeCompletionRate = 100f;
                 break;
             case "ontime":
                 input.DueDateAssignments = 3;
+                input.AssignmentCompletionRate = 100f;
                 input.OnTimeCompletionRate = (float)value;
                 break;
             case "previous":
