@@ -83,12 +83,12 @@ public sealed class JournalReportService
         {
             foreach (var item in recommendations)
             {
-                sheet.Cell(row, 1).SetValue( item.Priority);
-                sheet.Cell(row, 2).SetValue( item.Title);
-                sheet.Cell(row, 3).SetValue( item.Text);
+                sheet.Cell(row, 1).SetValue(item.Priority);
+                sheet.Cell(row, 2).SetValue(item.Title);
+                sheet.Cell(row, 3).SetValue($"Правило {item.RuleId}: {item.RuleCondition}. {item.Text}");
                 sheet.Range(row, 3, row, 4).Merge();
                 sheet.Cell(row, 3).Style.Alignment.WrapText = true;
-                sheet.Row(row).Height = 42;
+                sheet.Row(row).Height = 54;
                 row++;
             }
         }
@@ -221,6 +221,7 @@ public sealed class JournalReportService
         foreach (var item in recommendations)
         {
             DrawWrapped(item.Priority + " · " + item.Title, headingFont, item.IsCritical ? XBrushes.DarkRed : XBrushes.DarkSlateBlue);
+            DrawWrapped("Правило " + item.RuleId + ": " + item.RuleCondition, smallFont, XBrushes.DarkSlateGray, 11);
             DrawWrapped(item.Text, normalFont, XBrushes.Black);
             y += 4;
         }
