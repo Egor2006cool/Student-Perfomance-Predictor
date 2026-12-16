@@ -137,6 +137,7 @@ builder.Services.AddSingleton<WorkspaceDb>();
 builder.Services.AddSingleton<WorkspaceSecurityStore>();
 builder.Services.AddSingleton<LocalAuthenticationService>();
 builder.Services.AddSingleton<AcademicPredictionService>();
+builder.Services.AddSingleton<AcademicRecommendationRuleEngine>();
 builder.Services.AddSingleton<AcademicRecommendationService>();
 builder.Services.AddSingleton<ModelLabRunManager>();
 builder.Services.AddSingleton<ModelLabMonitoringService>();
