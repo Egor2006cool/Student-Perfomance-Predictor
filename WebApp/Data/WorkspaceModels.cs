@@ -369,6 +369,8 @@ public sealed class ForecastEvaluationSummary
 
 public sealed class AcademicRecommendationRow
 {
+    public string RuleId { get; set; } = "";
+    public string RuleCondition { get; set; } = "";
     public string Title { get; set; } = "";
     public string Text { get; set; } = "";
     public string Priority { get; set; } = "Совет";
