@@ -264,6 +264,7 @@ public sealed class JournalPredictionInputRow
     public int CompletedTasks { get; set; }
     public int DueDateAssignments { get; set; }
     public int CompletedDueDateAssignments { get; set; }
+    public int OnTimeCompletedDueDateAssignments { get; set; }
     public int PendingGradingTasks { get; set; }
 
     public decimal? PreviousFinalGrade { get; set; }
@@ -290,9 +291,9 @@ public sealed class JournalPredictionInputRow
             var missing = new List<string>();
             if (!HasCurrentAverage) missing.Add("нет оценённых заданий для расчёта текущего среднего балла");
             if (DueDateAssignments < JournalPredictionFeatureCalculator.MinimumMaturedAssignments)
-                missing.Add($"меньше {JournalPredictionFeatureCalculator.MinimumMaturedAssignments} заданий с наступившим сроком сдачи");
+                missing.Add($"заданий с наступившим сроком сдачи: {DueDateAssignments}/{JournalPredictionFeatureCalculator.MinimumMaturedAssignments}");
             if (AttendanceSessions < JournalPredictionFeatureCalculator.MinimumMarkedSessions)
-                missing.Add($"меньше {JournalPredictionFeatureCalculator.MinimumMarkedSessions} отмеченных занятий");
+                missing.Add($"отмеченных занятий: {AttendanceSessions}/{JournalPredictionFeatureCalculator.MinimumMarkedSessions}");
             return missing.Count == 0 ? "" : string.Join(", ", missing);
         }
     }
