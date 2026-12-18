@@ -97,7 +97,7 @@
 
 @if (Model.CurrentRun is not null)
 {
-    <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id" data-run-active="@(Model.CurrentRun.Status == "Running" ? "true" : "false")">
+    <section class="panel model-lab-run-panel" data-model-run-id="@Model.CurrentRun.Id" data-run-active="@(Model.CurrentRun.Status == "Running" ? "true" : "false")" data-status-url="@Url.Page("/ModelLab", "Status", new { runId = Model.CurrentRun.Id })">
         <div class="panel-heading">
             <div>
                 <h2>@(Model.CurrentRun.Kind switch {
@@ -109,7 +109,7 @@
                 })</h2>
                 <p>Запущено: @Model.CurrentRun.StartedAt.ToString("dd.MM.yyyy HH:mm:ss")</p>
             </div>
-            <span class="status-tag @(Model.CurrentRun.Status == "Completed" ? "green" : Model.CurrentRun.Status == "Running" ? "blue" : "muted")">
+            <span id="modelLabRunStatus" class="status-tag @(Model.CurrentRun.Status == "Completed" ? "green" : Model.CurrentRun.Status == "Running" ? "blue" : "muted")" aria-live="polite">
                 @(Model.CurrentRun.Status == "Running" ? "Выполняется" : Model.CurrentRun.Status == "Completed" ? "Завершено" : Model.CurrentRun.Status == "Canceled" ? "Остановлено" : "Ошибка")
             </span>
         </div>
@@ -418,31 +418,118 @@
 {
     <script nonce="@(ViewContext.HttpContext.Items["CspNonce"])">
         (() => {
-            const runId = "@Model.CurrentRun.Id";
-            const url = "@Url.Page("/ModelLab", "Status")&runId=" + encodeURIComponent(runId);
+            const panel = document.querySelector("[data-model-run-id]");
+            const statusUrl = panel?.dataset.statusUrl;
             const bar = document.getElementById("modelLabProgressBar");
             const text = document.getElementById("modelLabProgressText");
             const percent = document.getElementById("modelLabProgressPercent");
+            const statusTag = document.getElementById("modelLabRunStatus");
+
+            let timerId = null;
+            let inFlight = false;
+            let stopped = false;
+            let retryDelay = 1200;
+
+            function setStatus(status) {
+                if (!statusTag) return;
+
+                const labels = {
+                    Running: "Выполняется",
+                    Completed: "Завершено",
+                    Canceled: "Остановлено",
+                    Failed: "Ошибка"
+                };
+                const classes = {
+                    Running: "blue",
+                    Completed: "green",
+                    Canceled: "muted",
+                    Failed: "muted"
+                };
+
+                statusTag.textContent = labels[status] || "Состояние неизвестно";
+                statusTag.className = "status-tag " + (classes[status] || "muted");
+            }
+
+            function schedule(delay) {
+                if (stopped) return;
+                if (timerId !== null) window.clearTimeout(timerId);
+                timerId = window.setTimeout(() => {
+                    timerId = null;
+                    poll();
+                }, delay);
+            }
 
             async function poll() {
+                if (stopped || inFlight) return;
+                if (document.visibilityState === "hidden") {
+                    schedule(2500);
+                    return;
+                }
+
+                inFlight = true;
                 try {
-                    const response = await fetch(url, { cache: "no-store" });
-                    if (!response.ok) return;
+                    if (!statusUrl) {
+                        throw new Error("Не сформирован адрес запроса состояния.");
+                    }
+
+                    const response = await fetch(statusUrl, {
+                        method: "GET",
+                        cache: "no-store",
+                        headers: { "Accept": "application/json" }
+                    });
+
+                    if (response.status === 404) {
+                        stopped = true;
+                        setStatus("Unavailable");
+                        if (text) {
+                            text.textContent = "Состояние запуска не найдено. Возможно, приложение перезапустилось; обновите страницу и при необходимости запустите проверку повторно.";
+                        }
+                        if (percent) percent.textContent = "—";
+                        return;
+                    }
+
+                    if (!response.ok) {
+                        throw new Error("HTTP " + response.status);
+                    }
+
                     const state = await response.json();
-                    if (bar) bar.style.width = state.progressPercent + "%";
-                    if (text) text.textContent = state.error || state.message;
-                    if (percent) percent.textContent = state.progressPercent + "%";
+                    retryDelay = 1200;
+
+                    if (bar) {
+                        const value = Number(state.progressPercent);
+                        bar.style.width = (Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0) + "%";
+                    }
+                    if (text) text.textContent = state.error || state.message || "Получено обновление состояния.";
+                    if (percent) percent.textContent = (Number(state.progressPercent) || 0) + "%";
+                    setStatus(state.status);
+
                     if (state.finished) {
+                        stopped = true;
                         window.location.reload();
                         return;
                     }
-                } catch (_) {
-                    // A transient polling error does not cancel the server-side run.
+
+                    schedule(1200);
+                } catch (error) {
+                    const wait = retryDelay;
+                    retryDelay = Math.min(10000, Math.round(retryDelay * 1.7));
+                    if (text) {
+                        text.textContent = "Не удалось обновить состояние проверки. Повторный запрос через " +
+                            Math.ceil(wait / 1000) + " с.";
+                    }
+                    schedule(wait);
+                } finally {
+                    inFlight = false;
                 }
-                window.setTimeout(poll, 1200);
             }
 
-            window.setTimeout(poll, 800);
+            function refreshWhenVisible() {
+                if (document.visibilityState === "visible") schedule(0);
+            }
+
+            document.addEventListener("visibilitychange", refreshWhenVisible);
+            window.addEventListener("focus", refreshWhenVisible);
+            schedule(250);
         })();
     </script>
 }
