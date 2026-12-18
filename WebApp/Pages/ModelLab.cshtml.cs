@@ -140,6 +140,9 @@ public sealed class ModelLabModel : PageModel
 
     public IActionResult OnGetStatus(Guid runId)
     {
+        Response.Headers["Cache-Control"] = "no-store, no-cache, max-age=0";
+        Response.Headers["Pragma"] = "no-cache";
+
         var run = _runs.Get(runId, CurrentUser);
         if (run is null)
             return NotFound();
