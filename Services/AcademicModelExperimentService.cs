@@ -96,6 +96,15 @@ namespace StudentPerformancePredictor.Services
     }
 
     /// <summary>
+    /// Этап стандартного эксперимента для отображения прогресса в веб-лаборатории.
+    /// </summary>
+    public sealed class AcademicModelExperimentProgress
+    {
+        public int ProgressPercent { get; set; }
+        public string Message { get; set; }
+    }
+
+    /// <summary>
     /// Метрики одной модели на общей тестовой выборке.
     /// </summary>
     public sealed class AcademicModelEvaluation
@@ -316,7 +325,14 @@ namespace StudentPerformancePredictor.Services
         /// </summary>
         public AcademicModelExperimentResult Run(SyntheticAcademicScenario scenario)
         {
-            return RunCore(scenario, _options.Seed, _options.Seed);
+            return Run(scenario, null);
+        }
+
+        public AcademicModelExperimentResult Run(
+            SyntheticAcademicScenario scenario,
+            IProgress<AcademicModelExperimentProgress> progress)
+        {
+            return RunCore(scenario, _options.Seed, _options.Seed, progress);
         }
 
         /// <summary>
@@ -329,6 +345,15 @@ namespace StudentPerformancePredictor.Services
             SyntheticAcademicScenario scenario,
             int dataSeed,
             int splitSeed)
+        {
+            return Run(scenario, dataSeed, splitSeed, null);
+        }
+
+        public AcademicModelExperimentResult Run(
+            SyntheticAcademicScenario scenario,
+            int dataSeed,
+            int splitSeed,
+            IProgress<AcademicModelExperimentProgress> progress)
         {
             if (dataSeed < 0)
             {
@@ -343,7 +368,7 @@ namespace StudentPerformancePredictor.Services
             }
 
             ValidateScenario(scenario);
-            return RunCore(scenario, dataSeed, splitSeed);
+            return RunCore(scenario, dataSeed, splitSeed, progress);
         }
 
         /// <summary>
@@ -412,12 +437,26 @@ namespace StudentPerformancePredictor.Services
         /// Генерирует данные выбранного сценария, выполняет единое разделение на обучение и тест,
         /// обучает линейную регрессию и FastForest, после чего сравнивает три метода.
         /// </summary>
+        private static void ReportProgress(
+            IProgress<AcademicModelExperimentProgress> progress,
+            int percent,
+            string message)
+        {
+            progress?.Report(new AcademicModelExperimentProgress
+            {
+                ProgressPercent = percent,
+                Message = message
+            });
+        }
+
         private AcademicModelExperimentResult RunCore(
             SyntheticAcademicScenario scenario,
             int dataSeed,
-            int splitSeed)
+            int splitSeed,
+            IProgress<AcademicModelExperimentProgress> progress)
         {
             ValidateScenario(scenario);
+            ReportProgress(progress, 5, "Подготовка синтетического эксперимента...");
 
             _mlContext = new MLContext(seed: splitSeed);
             _linearPredictionEngine = null;
@@ -432,6 +471,7 @@ namespace StudentPerformancePredictor.Services
 
             List<AcademicObservation> observations =
                 new SyntheticAcademicDataGenerator(generatorOptions).Generate();
+            ReportProgress(progress, 12, "Сформирована синтетическая выборка: " + observations.Count + " наблюдений.");
 
             IDataView allData = _mlContext.Data.LoadFromEnumerable(observations);
             DataOperationsCatalog.TrainTestData split = _mlContext.Data.TrainTestSplit(
@@ -453,6 +493,7 @@ namespace StudentPerformancePredictor.Services
                 .ToList();
 
             int trainingCount = trainRows.Count;
+            ReportProgress(progress, 20, "Выборка разделена на обучение и тестирование.");
 
             // 1. Линейная регрессия (SDCA): разделяем подготовку признаков и сам предиктор
             // для расчёта Permutation Feature Importance и извлечения весов.
@@ -478,6 +519,7 @@ namespace StudentPerformancePredictor.Services
             };
 
             var sdcaTrainer = _mlContext.Regression.Trainers.Sdca(sdcaOptions);
+            ReportProgress(progress, 25, "Обучение линейной модели SDCA...");
 
             RegressionPredictionTransformer<LinearRegressionModelParameters> linearPredictor =
                 sdcaTrainer.Fit(linearTrainFeatures);
@@ -485,6 +527,7 @@ namespace StudentPerformancePredictor.Services
             ITransformer linearModel = linearFeatureTransformer.Append(linearPredictor);
             _linearPredictionEngine = _mlContext.Model
                 .CreatePredictionEngine<AcademicObservation, AcademicPrediction>(linearModel);
+            ReportProgress(progress, 42, "Модель SDCA обучена. Подготовка FastForest...");
 
             // 2. FastForest: аналогично разделяем сборку признаков и предиктор.
             var fastForestFeaturePipeline = _mlContext.Transforms
@@ -500,9 +543,11 @@ namespace StudentPerformancePredictor.Services
                 numberOfTrees: _options.FastForestNumberOfTrees,
                 numberOfLeaves: _options.FastForestNumberOfLeaves,
                 minimumExampleCountPerLeaf: _options.FastForestMinimumExampleCountPerLeaf);
+            ReportProgress(progress, 48, "Обучение ансамбля деревьев FastForest...");
 
             RegressionPredictionTransformer<FastForestRegressionModelParameters> fastForestPredictor =
                 fastForestTrainer.Fit(fastForestTrainFeatures);
+            ReportProgress(progress, 63, "Модель FastForest обучена. Расчёт прогнозов и метрик...");
 
             ITransformer fastForestModel = fastForestFeatureTransformer.Append(fastForestPredictor);
             _fastForestPredictionEngine = _mlContext.Model
@@ -576,18 +621,23 @@ namespace StudentPerformancePredictor.Services
                 linearEval,
                 forestEval
             };
+            ReportProgress(progress, 72, "Рассчитаны прогнозы и метрики MAE, RMSE, R².");
 
             // 5. Permutation Feature Importance (PFI) на тестовой выборке.
+            ReportProgress(progress, 75, "Оценка перестановочной важности признаков (PFI)...");
             IList<FeatureImportanceItem> linearPfi = ComputePermutationImportance(linearPredictor, linearTestFeatures);
             IList<FeatureImportanceItem> forestPfi = ComputePermutationImportance(fastForestPredictor, fastForestTestFeatures);
+            ReportProgress(progress, 82, "PFI рассчитана. Извлечение встроенной важности FastForest...");
 
             // 6. Встроенный накопленный gain разбиений FastForest.
             IList<FastForestSplitGainItem> forestSplitGain =
                 ExtractFastForestSplitGain(fastForestPredictor.Model);
 
             // 7. SHAP: точные значения Шепли для всех коалиций пяти логических групп признаков.
+            ReportProgress(progress, 87, "Расчёт объяснений SHAP для тестовых наблюдений...");
             IList<ShapFeatureImportanceItem> shapImportance =
                 CalculateShapleyImportance(testRows, trainRows);
+            ReportProgress(progress, 96, "Подготовка сводных результатов эксперимента...");
 
             // 8. Веса обученной линейной модели SDCA
             IList<LinearModelWeightItem> linearWeights = ExtractLinearWeights(linearPredictor.Model);
