@@ -452,6 +452,14 @@ namespace StudentPerformancePredictor.Services
         private AcademicModelExperimentResult RunCore(
             SyntheticAcademicScenario scenario,
             int dataSeed,
+            int splitSeed)
+        {
+            return RunCore(scenario, dataSeed, splitSeed, null);
+        }
+
+        private AcademicModelExperimentResult RunCore(
+            SyntheticAcademicScenario scenario,
+            int dataSeed,
             int splitSeed,
             IProgress<AcademicModelExperimentProgress> progress)
         {
