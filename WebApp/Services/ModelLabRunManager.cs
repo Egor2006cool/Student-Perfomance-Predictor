@@ -78,11 +78,12 @@ public sealed class ModelLabRunManager
 
         return Start(owner, "experiment", "Сравнение трёх моделей", (id, token) =>
         {
-            Update(id, 5, "Формирование синтетической выборки и обучение трёх моделей...");
+            var progress = new CallbackProgress<AcademicModelExperimentProgress>(value =>
+                Update(id, value.ProgressPercent, value.Message));
+
             token.ThrowIfCancellationRequested();
-            var result = new AcademicModelExperimentService().Run(scenario);
+            var result = new AcademicModelExperimentService().Run(scenario, progress);
             token.ThrowIfCancellationRequested();
-            Update(id, 95, "Расчёт важности признаков и подготовка результатов...");
             return result;
         });
     }
