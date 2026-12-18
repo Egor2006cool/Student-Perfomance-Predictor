@@ -1530,6 +1530,7 @@ GROUP BY a.StudentId;";
                 AssignmentCompletionRate = featureMetrics.AssignmentCompletionRate,
                 DueDateAssignments = featureMetrics.MaturedDueDateAssignments,
                 CompletedDueDateAssignments = featureMetrics.SubmittedDueDateAssignments,
+                OnTimeCompletedDueDateAssignments = featureMetrics.OnTimeSubmissions,
                 PendingGradingTasks = featureMetrics.PendingGradingTasks,
                 OnTimeCompletionRate = featureMetrics.OnTimeCompletionRate,
                 PreviousFinalGrade = previous?.FinalGrade,
