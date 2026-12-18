@@ -139,6 +139,7 @@ else if (journal is not null)
             </div>
             <span class="status-tag blue">Сохранение по запросу</span>
         </div>
+        <p class="form-hint">Для прогноза нужны минимум 3 задания с наступившим сроком сдачи и 2 отмеченных занятия. В таблице рядом с процентами показано фактическое количество учтённых записей.</p>
 
         @if (Model.PredictionLoadError is string predictionError)
         {
@@ -212,10 +213,43 @@ else if (journal is not null)
                                     <small class="history-source-subtext">Ожидает оценки: @input.PendingGradingTasks</small>
                                 }
                             </td>
-                            <td>@(input.HasAttendanceData ? input.AttendanceRate.ToString("0.#") + "%" : "—")</td>
+                            <td>
+                                @if (input.HasAttendanceData)
+                                {
+                                    <strong>@input.AttendanceRate.ToString("0.#")%</strong>
+                                    <small class="history-source-subtext">@input.AttendanceSessions учтено; @input.AttendedSessions посещено</small>
+                                }
+                                else
+                                {
+                                    <span class="muted-text">Нет отметок</span>
+                                    <small class="history-source-subtext">Нужно 2 отмеченных занятия</small>
+                                }
+                            </td>
                             <td>@(input.CurrentAverageValue?.ToString("0.00") ?? "—")</td>
-                            <td>@(input.DueDateAssignments > 0 ? input.AssignmentCompletionRate.ToString("0.#") + "%" : "—")</td>
-                            <td>@(input.DueDateAssignments > 0 ? input.OnTimeCompletionRate.ToString("0.#") + "%" : "—")</td>
+                            <td>
+                                @if (input.DueDateAssignments > 0)
+                                {
+                                    <strong>@input.AssignmentCompletionRate.ToString("0.#")%</strong>
+                                    <small class="history-source-subtext">@input.CompletedDueDateAssignments/@input.DueDateAssignments сдано</small>
+                                }
+                                else
+                                {
+                                    <span class="muted-text">Нет заданий со сроком</span>
+                                    <small class="history-source-subtext">Нужно 3 задания</small>
+                                }
+                            </td>
+                            <td>
+                                @if (input.DueDateAssignments > 0)
+                                {
+                                    <strong>@input.OnTimeCompletionRate.ToString("0.#")%</strong>
+                                    <small class="history-source-subtext">@input.OnTimeCompletedDueDateAssignments/@input.DueDateAssignments в срок</small>
+                                }
+                                else
+                                {
+                                    <span class="muted-text">Нет данных</span>
+                                    <small class="history-source-subtext">Нужно 3 задания</small>
+                                }
+                            </td>
                             <td>
                                 @if (input.PreviousFinalGrade.HasValue)
                                 {
