@@ -48,6 +48,15 @@ public sealed class PredictionFeatureTests
 
         Assert.False(tooFewTasks.HasMinimumData);
         Assert.False(tooFewSessions.HasMinimumData);
+
+        var blockedStudent = new JournalPredictionInputRow
+        {
+            CurrentAverageValue = 8.5m,
+            DueDateAssignments = 1,
+            AttendanceSessions = 1
+        };
+        Assert.Contains("1/3", blockedStudent.PredictionBlockReason);
+        Assert.Contains("1/2", blockedStudent.PredictionBlockReason);
     }
 
     [Fact]
